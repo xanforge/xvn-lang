@@ -1,16 +1,17 @@
 """Stage 1: bytecode compiler + stack VM for Xvn.
 
-Subset: variables/const, numbers/strings/bools/null, lists/maps, arithmetic,
-logic, ternary, interpolation, if/elif/else, while/for-in, break/continue,
-functions/closures/recursion, member/index access + host methods, type
-annotations (checked at store/param). Classes, try/catch, match, import and
-throw remain tree-walker features for now (CompileError, documented).
+Full language: variables/const, numbers/strings/bools/null/bytes, lists/maps,
+arithmetic, logic, ternary, interpolation, if/elif/else, while/for-in,
+break/continue, functions/closures/recursion, classes/inheritance/this/super,
+try/catch/throw, match, import (builtin + .xvn files), member/index access +
+host methods, type annotations (checked at store/param).
 Locals use numbered slots; closures capture enclosing slot arrays (upvalues).
 """
 from dataclasses import dataclass, field
 from . import ast_nodes as A
 from .errors import XvnError
-from .interpreter import Interpreter, stringify, truthy, type_name
+from .interpreter import Interpreter, stringify, truthy, type_name, XvnInstance, XvnFunction, XvnClass, Namespace
+from .errors import ThrowSignal
 
 class CompileError(XvnError): pass
 
@@ -120,6 +121,29 @@ class Compiler:
             else: self.loops[-1]["continues"].append(self.emit("JUMP"))
         elif t == "Block":
             self.block(n.body)
+        elif t == "ClassDecl":
+            slot = self.declare(n.name)
+            if n.superclass: self.expr(A.Var(name=n.superclass, line=n.line, col=n.col))
+            else: self.emit("LOAD_CONST", self.const(None))
+            for m in n.methods: self.function(m)
+            self.emit("BUILD_CLASS", (n.name, tuple(m.name for m in n.methods)))
+            self.emit("STORE_LOCAL", slot)
+        elif t == "Try":
+            setup = self.emit("SETUP_TRY")
+            self.block(n.body)
+            self.emit("POP_TRY"); j = self.emit("JUMP")
+            self.patch(setup)
+            self.scopes.append({})
+            catch_slot = self.declare(n.catch_var)
+            self.emit("STORE_LOCAL", catch_slot)
+            for stmt in n.catch_body: self.stmt(stmt)
+            self.scopes.pop()
+            self.patch(j)
+        elif t == "Throw":
+            self.expr(n.value); self.emit("THROW")
+        elif t == "Import":
+            slot = self.declare(n.alias)
+            self.emit("IMPORT", (n.path, n.alias)); self.emit("STORE_LOCAL", slot)
         else:
             raise CompileError(f"VM subset: {t} not supported yet (use tree-walker)", n.line, n.col)
     def function(self, n):
@@ -161,7 +185,36 @@ class Compiler:
             self.expr(n.cond); jf = self.emit("JUMP_IF_FALSE")
             self.expr(n.then); j = self.emit("JUMP"); self.patch(jf)
             self.expr(n.otherwise); self.patch(j)
+        elif t == "This":
+            self.emit("LOAD_THIS")
+        elif t == "Super":
+            self.emit("LOAD_SUPER")
+        elif t == "Match":
+            self.expr(n.subject)
+            self.scopes.append({})
+            tmp = self.declare("$match"); self.emit("STORE_LOCAL", tmp)
+            ends = []
+            for pattern, expr in n.arms:
+                if pattern.kind == "lit":
+                    self.emit("LOAD_LOCAL", tmp)
+                    self.emit("LOAD_CONST", self.const(pattern.value))
+                    self.emit("BINARY", "=="); jf = self.emit("JUMP_IF_FALSE")
+                    self.expr(expr); ends.append(self.emit("JUMP")); self.patch(jf)
+                elif pattern.kind == "bind":
+                    self.scopes.append({})
+                    slot = self.declare(pattern.value)
+                    self.emit("LOAD_LOCAL", tmp); self.emit("STORE_LOCAL", slot)
+                    self.expr(expr); self.scopes.pop()
+                    ends.append(self.emit("JUMP"))
+                else:
+                    self.expr(expr); ends.append(self.emit("JUMP"))
+            self.emit("LOAD_CONST", self.const(None))
+            for e in ends: self.patch(e)
+            self.scopes.pop()
         elif t == "Call":
+            if isinstance(n.callee, A.Member) and isinstance(n.callee.obj, A.Super):
+                for a in n.args: self.expr(a)
+                self.emit("CALL_SUPER", (n.callee.name, len(n.args))); return
             self.expr(n.callee)
             for a in n.args: self.expr(a)
             self.emit("CALL", len(n.args))
@@ -208,13 +261,27 @@ def disassemble(code, indent=0):
     return "\n".join(lines)
 
 class VMFunction:
-    def __init__(self, code, upvalues): self.code, self.upvalues = code, upvalues
+    def __init__(self, code, upvalues, this=None, klass=None):
+        self.code, self.upvalues, self.this, self.klass = code, upvalues, this, klass
+        self.name = code.name
+    def bind(self, this, klass): return VMFunction(self.code, self.upvalues, this, klass)
     def __repr__(self): return f"<fn {self.code.name}>"
 
+class VMClass:
+    def __init__(self, name, superclass, methods):
+        self.name, self.superclass, self.methods = name, superclass, methods
+    def find_method(self, name):
+        if name in self.methods: return self.methods[name], self
+        if self.superclass is not None and hasattr(self.superclass, "find_method"):
+            return self.superclass.find_method(name)
+        return None, None
+    def __repr__(self): return f"<class {self.name}>"
+
 class Frame:
-    __slots__ = ("code","ip","slots","stack","upvalues")
-    def __init__(self, code, args, upvalues):
+    __slots__ = ("code","ip","slots","stack","upvalues","handlers","this","klass")
+    def __init__(self, code, args, upvalues, this=None, klass=None):
         self.code, self.ip, self.stack, self.upvalues = code, 0, [], upvalues
+        self.handlers, self.this, self.klass = [], this, klass
         self.slots = [None]*max(code.nlocals, len(args))
         for i, a in enumerate(args):
             if i < len(code.param_types): check_type(a, code.param_types[i], code.params[i])
@@ -231,11 +298,46 @@ class VM:
         if isinstance(callee, VMFunction):
             if len(args) != len(callee.code.params):
                 raise XvnError(f"{callee.code.name} expects {len(callee.code.params)} args, got {len(args)}")
-            return self.execute(Frame(callee.code, args, callee.upvalues))
+            return self.execute(Frame(callee.code, args, callee.upvalues, callee.this, callee.klass))
+        if isinstance(callee, VMClass):
+            inst = XvnInstance(callee)
+            m, klass = callee.find_method("init")
+            if m: self.call(m.bind(inst, klass), args)
+            elif args: raise XvnError(f"{callee.name} takes no constructor arguments")
+            return inst
+        if isinstance(callee, (XvnFunction, XvnClass)):
+            return self.host.call(callee, args)
         if callable(callee):
             return callee(*args)
         raise XvnError(f"{type_name(callee)} is not callable")
+    def import_module(self, path, alias):
+        from .stdlib import builtin_module
+        mod = builtin_module(path, self.host)
+        if mod is not None: return mod
+        import os
+        from .parser import parse
+        rel = path if path.endswith(".xvn") else path + ".xvn"
+        candidates = [rel, os.path.join(os.path.dirname(__file__), "lib", rel),
+                      os.path.join(os.path.expanduser("~/.xvn/lib"), rel)]
+        full = next((c for c in candidates if os.path.exists(c)), None)
+        if full is None: raise XvnError(f"module not found: {path}")
+        with open(full, encoding="utf-8") as f: src = f.read()
+        sub = Interpreter(src, full, self.output, os.path.dirname(os.path.abspath(full)))
+        sub.run(parse(src, full))
+        return Namespace(alias, dict(sub.globals.vars))
     def execute(self, frame):
+        while True:
+            try:
+                return self._execute_inner(frame)
+            except ThrowSignal as e:
+                if not frame.handlers: raise
+                addr, depth = frame.handlers.pop()
+                del frame.stack[depth:]; frame.stack.append(e.value); frame.ip = addr
+            except XvnError as e:
+                if not frame.handlers: raise
+                addr, depth = frame.handlers.pop()
+                del frame.stack[depth:]; frame.stack.append(e.message); frame.ip = addr
+    def _execute_inner(self, frame):
         code = frame.code
         while frame.ip < len(code.code):
             op, arg = code.code[frame.ip]; frame.ip += 1
@@ -274,7 +376,33 @@ class VM:
             elif op == "STORE_MEMBER":
                 obj, v = st.pop(), st.pop()
                 if isinstance(obj, dict): obj[arg] = v
-                else: raise XvnError("VM subset: member store on non-map")
+                elif isinstance(obj, XvnInstance): obj.fields[arg] = v
+                else: raise XvnError(f"cannot set member on {type_name(obj)}")
+            elif op == "BUILD_CLASS":
+                name, method_names = arg
+                fns = st[len(st)-len(method_names):] if method_names else []
+                del st[len(st)-len(method_names):]
+                superclass = st.pop()
+                st.append(VMClass(name, superclass, dict(zip(method_names, fns))))
+            elif op == "SETUP_TRY": frame.handlers.append((arg, len(st)))
+            elif op == "POP_TRY": frame.handlers.pop()
+            elif op == "THROW": raise ThrowSignal(st.pop())
+            elif op == "IMPORT": st.append(self.import_module(arg[0], arg[1]))
+            elif op == "LOAD_THIS":
+                if frame.this is None: raise XvnError("'this' used outside a method")
+                st.append(frame.this)
+            elif op == "LOAD_SUPER":
+                if frame.klass is None or frame.klass.superclass is None:
+                    raise XvnError("'super' used outside a subclass method")
+                st.append(frame.klass.superclass)
+            elif op == "CALL_SUPER":
+                name, argc = arg
+                args = st[len(st)-argc:] if argc else []; del st[len(st)-argc:]
+                if frame.klass is None or frame.klass.superclass is None:
+                    raise XvnError("'super' used outside a subclass method")
+                m, klass = frame.klass.superclass.find_method(name)
+                if not m: raise XvnError(f"superclass has no method '{name}'")
+                st.append(self.call(m.bind(frame.this, klass), list(args)))
             elif op == "UNARY":
                 v = st.pop(); st.append(-v if arg=="-" else not truthy(v))
             elif op == "BINARY":
@@ -299,6 +427,7 @@ class VM:
         return None
     def binary(self, op, l, r):
         if op == "+":
+            if isinstance(l,bytes) and isinstance(r,bytes): return l+r
             if isinstance(l,str) or isinstance(r,str): return stringify(l)+stringify(r)
             return l+r
         if op == "-": return l-r

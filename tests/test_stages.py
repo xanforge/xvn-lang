@@ -21,7 +21,8 @@ class TestVM(unittest.TestCase):
     def test_disassembler_and_subset_error(self):
         listing = disassemble(compile_program(parse("let x = 1; print(x);")))
         self.assertIn("STORE_LOCAL", listing); self.assertIn("CALL", listing)
-        with self.assertRaises(CompileError): compile_program(parse("class A {}"))
+        self.assertEqual(vm_run("class A { hi() { return 1; } } print(A().hi());"), ["1"])  # classes now in VM
+        with self.assertRaises(CompileError): compile_program(parse("break;"))
 class TestC(unittest.TestCase):
     def test_transpile_and_run(self):
         c = transpile(parse(open(os.path.join(ROOT,"examples/fib.xvn")).read()))

@@ -84,6 +84,7 @@ def install_builtins(interp):
         "random_int": lambda a,b: _random.randint(int(a),int(b)),
         "random_float": lambda: _random.random(),
         "http_get": http_get,
+        "bytes": lambda v=b"": v if isinstance(v,bytes) else stringify(v).encode(),
         # host primitives used by the self-hosted implementation (selfhost/)
         "apply": lambda fn, args: interp.call(fn, list(args)),
         "call_method": lambda obj, name, args: _call_method(interp, obj, name, list(args)),
@@ -128,7 +129,8 @@ def builtin_module(name, interp):
             "exists":lambda p:os.path.exists(p)})
     if name == "http":
         return Namespace("http", {"get":http_get})
-    return None
+    from .stdlib_ext import ext_module
+    return ext_module(name, interp)
 
 
 def _argv(interp):

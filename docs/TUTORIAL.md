@@ -11,3 +11,14 @@
 9. Modules: `import math; print(math.sqrt(81));` or your own `.xvn` files.
 10. Style: `match` for branching on values, `|>` pipes for data flow.
 Next: read the examples, then build something — a calculator, a todo app, a bot.
+
+## Beyond the basics (v2)
+11. Stdlib: `import crypto; print(crypto.sha256("abc"));` plus regex, csv,
+    sqlite, bytes, struct, os, sys, thread, net, dns.
+12. Networking: `net.connect`, `net.http_get`, `net.http_serve`, `dns.lookup`.
+13. Pentesting (authorized targets only): `import pentest;`
+    `pentest.authorize(true); pentest.scan_common("127.0.0.1");`
+    Tools in `examples/pentest/`.
+14. Tooling: `xvn fmt|lint|debug|profile file.xvn`, `xvn pkg init|publish|install`.
+15. Engines: `xvn vm file.xvn` (bytecode), `xvn dis file.xvn`, `xvn c file.xvn`.
+Full owner course: [CURRICULUM.md](CURRICULUM.md) — basics to master.

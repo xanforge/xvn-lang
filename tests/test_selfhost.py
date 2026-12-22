@@ -6,7 +6,7 @@ def run(args):
 class TestSelfHost(unittest.TestCase):
     def test_examples_match_reference(self):
         ex = os.path.join(ROOT, "examples")
-        for name in sorted(os.listdir(ex)):
+        for name in sorted(n for n in os.listdir(ex) if n.endswith(".xvn")):
             ref = run([f"examples/{name}"])
             selfhost = run(["selfhost/main.xvn", f"examples/{name}"])
             self.assertEqual(ref.returncode, 0, ref.stderr)

@@ -113,7 +113,7 @@ class TestCLI(unittest.TestCase):
         finally: os.unlink(path)
     def test_examples_parse(self):
         ex = os.path.join(os.path.dirname(__file__), "..", "examples")
-        for name in os.listdir(ex):
+        for name in [n for n in os.listdir(ex) if n.endswith(".xvn")]:
             with open(os.path.join(ex,name)) as f: parse(f.read(), name)
 
 if __name__ == "__main__":

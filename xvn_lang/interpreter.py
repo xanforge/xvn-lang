@@ -11,12 +11,14 @@ def stringify(v):
     if isinstance(v, float) and v.is_integer(): return str(int(v))
     if isinstance(v, list): return "[" + ", ".join(stringify(x) for x in v) + "]"
     if isinstance(v, dict): return "{" + ", ".join(f"{k}: {stringify(x)}" for k,x in v.items()) + "}"
+    if isinstance(v, bytes): return "b\"" + v.decode("utf-8","replace") + "\""
     return str(v)
 def type_name(v):
     if v is None: return "null"
     if isinstance(v, bool): return "bool"
     if isinstance(v, (int,float)): return "number"
     if isinstance(v, str): return "string"
+    if isinstance(v, bytes): return "bytes"
     if isinstance(v, list): return "list"
     if isinstance(v, dict): return "map"
     if isinstance(v, XvnClass): return "class"
@@ -79,6 +81,7 @@ class Interpreter:
         self.output = output if output is not None else []
         self.base_dir = base_dir or os.getcwd()
         self.globals = Environment()
+        self.trace_fn = None; self.profile = {}; self._script_args = []
         from .stdlib import install_builtins
         install_builtins(self)
         decl = parse("class Error { init(message) { this.message = message; } toString() { return this.message; } }").body[0]
@@ -100,6 +103,7 @@ class Interpreter:
         for stmt in body: result = self.exec(stmt, env)
         return result
     def exec(self, node, env):
+        if self.trace_fn: self.trace_fn(node)
         m = getattr(self, "exec_" + type(node).__name__, None)
         if m: return m(node, env)
         return self.eval(node, env)
@@ -156,10 +160,16 @@ class Interpreter:
         mod = builtin_module(n.path, self)
         if mod is not None: return env.define(n.alias, mod)
         path = n.path if n.path.endswith(".xvn") else n.path + ".xvn"
-        full = path if os.path.isabs(path) else os.path.join(self.base_dir, path)
-        if not os.path.exists(full): self.error(f"module not found: {n.path}", n)
+        candidates = [path] if os.path.isabs(path) else [
+            os.path.join(self.base_dir, path),
+            os.path.join(os.path.dirname(__file__), "lib", path),
+            os.path.join(os.path.expanduser(os.environ.get("XVN_HOME", "~/.xvn")), "lib", path),
+        ] + [os.path.join(d, path) for d in os.environ.get("XVN_PATH","").split(os.pathsep) if d]
+        full = next((c for c in candidates if os.path.exists(c)), None)
+        if full is None: self.error(f"module not found: {n.path}", n)
         with open(full, encoding="utf-8") as f: src = f.read()
         sub = Interpreter(src, full, self.output, os.path.dirname(full))
+        sub._script_args = self._script_args
         sub.run(parse(src, full))
         values = {k:v for k,v in sub.globals.vars.items()}
         return env.define(n.alias, Namespace(n.alias, values))
@@ -200,6 +210,7 @@ class Interpreter:
         l, r = self.eval(n.left, env), self.eval(n.right, env); op = n.op
         try:
             if op == "+":
+                if isinstance(l,bytes) and isinstance(r,bytes): return l + r
                 if isinstance(l,str) or isinstance(r,str): return stringify(l) + stringify(r)
                 return l + r
             if op == "-": return l - r
@@ -252,6 +263,16 @@ class Interpreter:
         return self.get_member(obj, n.name, n)
     def get_member(self, obj, name, node):
         from .stdlib import method_for
+        if hasattr(obj, "xvn_methods"):
+            meth = obj.xvn_methods().get(name)
+            if meth: return meth
+            self.error(f"{type_name(obj)} has no member '{name}'", node)
+        if isinstance(obj, bytes):
+            from .stdlib_ext import bytes_method
+            meth = bytes_method(obj, name)
+            if meth: return meth
+            if name == "length": return len(obj)
+            self.error(f"bytes has no member '{name}'", node)
         if isinstance(obj, XvnInstance):
             if name in obj.fields: return obj.fields[name]
             m, klass = obj.klass.find_method(name)
@@ -300,19 +321,27 @@ class Interpreter:
             elif args: self.error(f"{callee.name} takes no constructor arguments", node)
             return inst
         if isinstance(callee, XvnFunction):
-            if len(args) != len(callee.params):
-                self.error(f"{callee.name or 'function'} expects {len(callee.params)} arguments, got {len(args)}", node)
-            env = Environment(callee.closure)
-            for p, a in zip(callee.params, args): env.define(p, a)
-            if callee.this is not None:
-                env.define("this", callee.this)
-                if callee.klass and callee.klass.superclass:
-                    env.define("__super__", callee.klass.superclass)
-            try: return self.exec_block(callee.body, env)
-            except ReturnSignal as r: return r.value
+            import time as _t; _start = _t.perf_counter()
+            _rec = self.profile.setdefault(callee.name or "<anonymous>", [0, 0.0]); _rec[0] += 1
+            try:
+                return self._call_xvn(callee, args, node)
+            finally:
+                _rec[1] += _t.perf_counter() - _start
         if callable(callee):
             try: return callee(*args)
             except XvnError: raise
             except ThrowSignal: raise
+            except SystemExit: raise
             except Exception as e: self.error(str(e), node)
         self.error(f"{type_name(callee)} is not callable", node)
+    def _call_xvn(self, callee, args, node=None):
+        if len(args) != len(callee.params):
+            self.error(f"{callee.name or 'function'} expects {len(callee.params)} arguments, got {len(args)}", node)
+        env = Environment(callee.closure)
+        for p, a in zip(callee.params, args): env.define(p, a)
+        if callee.this is not None:
+            env.define("this", callee.this)
+            if callee.klass and callee.klass.superclass:
+                env.define("__super__", callee.klass.superclass)
+        try: return self.exec_block(callee.body, env)
+        except ReturnSignal as r: return r.value

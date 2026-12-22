@@ -1,8 +1,11 @@
 # Xvn
 
 **Xvn** is a programming language by **Blxkhearted Xvn**. Files end in `.xvn`.
-Clean syntax, closures, classes, pattern matching, pipes — built for scripts,
-automation, trading tools and learning how languages work under the hood.
+Clean syntax, closures, classes, pattern matching, pipes — a full-blown
+general-purpose language: networking, crypto, sqlite, threading, pentesting
+tools, bytecode VM, C transpiler, self-hosted interpreter, package manager.
+Built for scripts, automation, trading tools, security work and learning how
+languages work under the hood.
 
 ```xvn
 fn fib(n) {
@@ -25,7 +28,12 @@ Requires Python 3.9+ (stdlib only, no dependencies).
 pip install .            # provides the `xvn` command
 xvn examples/hello.xvn   # run a program
 xvn repl                 # interactive REPL
-xvn check file.xvn       # parse/lint only
+xvn check file.xvn       # parse only
+xvn vm file.xvn          # bytecode VM (full language)
+xvn dis file.xvn         # disassemble bytecode
+xvn c file.xvn           # transpile int/string/list subset to C
+xvn fmt|lint|debug|profile file.xvn
+xvn pkg init|publish|install <name>|list
 xvn --version
 ```
 Or without installing: `python3 -m xvn_lang examples/hello.xvn`
@@ -41,16 +49,43 @@ Or without installing: `python3 -m xvn_lang examples/hello.xvn`
 - Match: `match x { 1 => "one", _ => "other" }`; pipe: `value |> fn`
 - Comments: `// line` and `/* block */`
 
-Builtins: `print len type str int float bool input range assert abs min max sum
-sorted reversed enumerate zip map filter keys values json_parse json_stringify
-read_file write_file now sleep random_int random_float http_get`
-Modules: `math json time random fs http`. Methods on strings/lists/maps:
-`.upper() .split() .push() .map() .filter() .sort() .keys()` and more.
+Builtins: `print len type str int float bool bytes input range assert abs min
+max sum sorted reversed enumerate zip map filter keys values json_parse
+json_stringify read_file write_file now sleep random_int random_float http_get`
+Modules: `math json time random fs http string` + v2 `net dns crypto bytes
+struct regex csv sqlite os sys thread`. Methods on strings/lists/maps/bytes:
+`.upper() .split() .push() .map() .filter() .sort() .keys() .hex()` and more.
 
-See [docs/SPEC.md](docs/SPEC.md) for the grammar and
+## Pentesting (authorized targets only)
+`pentest` is written in Xvn itself (`xvn_lang/lib/pentest.xvn`) on net/crypto/dns.
+Every active function refuses until `pentest.authorize(true)`:
+```xvn
+import pentest;
+pentest.authorize(true);  // only systems you own / have written permission for
+print(pentest.scan_common("127.0.0.1"));
+print(pentest.header_audit("http://127.0.0.1:8080/").grade);
+print(pentest.hash_id("5d41402abc4b2a76b9719d911017c592"));
+```
+Tools: `examples/pentest/portscan.xvn`, `header-audit.xvn`, `hashid.xvn`.
+
+## Engines
+Tree-walking interpreter (reference) · bytecode VM with classes/try/match/
+imports (`xvn vm`) · C transpiler for int/string/list programs (`xvn c`) ·
+self-hosted interpreter in `selfhost/` (Xvn written in Xvn, test-verified
+against the reference on all examples).
+
+See [docs/CURRICULUM.md](docs/CURRICULUM.md) — owner mastery course, basics
+to master — [docs/SPEC.md](docs/SPEC.md) for the grammar and
 [docs/TUTORIAL.md](docs/TUTORIAL.md) to learn it. Examples in `examples/`
-(hello, fib, fizzbuzz, classes, todo, SEV calculator, memecoin ladder).
-VSCode highlighting in `vscode-xvn/`.
+(hello, fib, fizzbuzz, classes, todo, SEV calculator, memecoin ladder,
+pentest tools). VSCode highlighting in `vscode-xvn/`.
+
+## Honest limits
+C transpiler subset is int/string/list (classes/maps/closures raise
+CompileError); package registry is local (`~/.xvn/registry`) until hosted;
+threading is async-lite over host threads (shared state needs care);
+level-2 self-host (self-host running itself) too slow to verify yet;
+GC is host Python GC + mark-sweep demo.
 
 ## Tests
 ```bash
