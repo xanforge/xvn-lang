@@ -1,0 +1,8 @@
+// conformance: engines=interp,vm,selfhost
+fn fib(n) {
+  if (n < 2) { return n; }
+  return fib(n - 1) + fib(n - 2);
+}
+for i in range(10) { print(fib(i)); }
+let dbl = fn(x) { return x * 2; };
+print(dbl(21));

@@ -1,0 +1,25 @@
+number
+number
+string
+bool
+null
+list
+map
+function
+42
+2.5
+4
+true
+false
+7
+1
+9
+6
+[1, 2, 3]
+[3, 2, 1]
+[[0, a], [1, b]]
+[[1, a], [2, b]]
+[0, 1, 2]
+[1, 4, 7]
+[a]
+[1]

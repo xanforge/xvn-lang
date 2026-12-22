@@ -1,5 +1,5 @@
 import os, sys
-sys.setrecursionlimit(100000)
+sys.setrecursionlimit(20000)
 from . import __version__
 from .errors import XvnError, ThrowSignal
 from .interpreter import Interpreter, stringify
@@ -34,6 +34,8 @@ def run_file(path, script_args=()):
         print(f"{path}:{e.line}:{e.col}: uncaught throw: {stringify(e.value)}", file=sys.stderr); return 1
     except XvnError as e:
         print(e.format(), file=sys.stderr); return 1
+    except RecursionError:
+        print(f"{path}: error: maximum recursion depth exceeded", file=sys.stderr); return 1
 
 def check_file(path):
     if not os.path.exists(path):
@@ -123,7 +125,8 @@ def run_tool(mode, args):
                 print(tools.pkg_install(args[1])); return 0
             print(USAGE, file=sys.stderr); return 2
         if not args: print(USAGE, file=sys.stderr); return 2
-        path = args[0]
+        path = next((a for a in args if not a.startswith("--")), None)
+        if path is None: print(USAGE, file=sys.stderr); return 2
         if not os.path.exists(path):
             print(f"xvn: file not found: {path}", file=sys.stderr); return 1
         if mode == "fmt":

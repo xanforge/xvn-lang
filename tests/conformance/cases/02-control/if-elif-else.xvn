@@ -1,0 +1,12 @@
+// conformance: engines=interp,vm,selfhost
+fn grade(n) {
+  if (n >= 90) { return "A"; }
+  elif (n >= 80) { return "B"; }
+  elif (n >= 70) { return "C"; }
+  else { return "F"; }
+}
+print(grade(95));
+print(grade(85));
+print(grade(75));
+print(grade(10));
+print(85 >= 80 ? "pass" : "fail");

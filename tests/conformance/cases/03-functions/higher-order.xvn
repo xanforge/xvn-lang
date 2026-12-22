@@ -1,0 +1,9 @@
+// conformance: engines=interp,vm
+print(map(fn(x) { return x * 2; }, [1, 2, 3]));
+print(filter(fn(x) { return x > 1; }, [1, 2, 3]));
+print(["bb", "a", "ccc"].sort(fn(s) { return len(s); }));
+let s = 0;
+[1, 2, 3].each(fn(x) { s += x; });
+print(s);
+fn apply_twice(f, x) { return f(f(x)); }
+print(apply_twice(fn(x) { return x + 3; }, 1));

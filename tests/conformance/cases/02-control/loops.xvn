@@ -1,0 +1,14 @@
+// conformance: engines=interp,vm,selfhost
+let s = 0;
+for i in range(5) { if (i == 3) { continue; } s += i; }
+print(s);
+let i = 0;
+while (true) { i += 1; if (i >= 3) { break; } }
+print(i);
+let total = 0;
+for i in range(3) { for j in range(3) { if (j == 1) { break; } total += 1; } }
+print(total);
+for k in {a: 1, b: 2} { print(k); }
+for c in "ab" { print(c); }
+for n in 3 { print(n); }
+for x in [10, 20] { print(x); }

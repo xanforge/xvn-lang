@@ -89,22 +89,29 @@ GC is host Python GC + mark-sweep demo.
 
 ## Tests
 ```bash
-python3 -m unittest discover -s tests
+python3 -m unittest discover -s tests   # incl. feature-by-feature conformance
+python3 -m unittest tests.test_conformance -v
 ```
+See [CONFORMANCE.md](CONFORMANCE.md) for the pass/fail matrix per feature
+and engine (tree-walker / VM / self-host / C), and the honest limits.
 
 MIT License. By Blxkhearted Xvn.
 
 ## Compiler stages
 - **Stage 1 — Bytecode VM** (`xvn_lang/bytecode.py`): stack VM, numbered local
-  slots, closures via upvalues, disassembler (`xvn dis file.xvn`, run with
-  `xvn vm file.xvn`). Subset: variables, lists/maps, control flow, functions/
-  closures/recursion, methods, interpolation, type annotations
-  (`let x: int = 5;`, `fn add(a: int) -> int`) checked at runtime. Classes,
-  try/catch, match, import remain tree-walker features (honest CompileError).
+  slots (cells, so loop closures capture per iteration), closures via
+  upvalues, disassembler (`xvn dis file.xvn`, run with `xvn vm file.xvn`).
+  Full language: variables/const, lists/maps, control flow, functions/
+  closures/recursion, classes/inheritance/super, try/catch/throw, match,
+  pipe, imports (builtin + `.xvn` files), host methods, type annotations
+  (`let x: int = 5;`, `fn add(a: int) -> int`) checked at runtime in both
+  engines. Conformance-verified against the tree-walker (CONFORMANCE.md).
 - **Stage 2 — Self-hosted compiler** (`selfhost/compiler.xvn`): lexer/parser/
   codegen in Xvn emitting symbolic bytecode:
   `xvn selfhost/compile_main.xvn examples/fib.xvn`
 - **Stage 3 — C transpiler** (`xvn_lang/ctranspile.py`, `xvn c file.xvn`):
-  int subset (functions, recursion, loops, print) to C; compile with `cc -O2`.
+  int/string/list-of-int subset (functions, recursion, loops, pipe,
+  interpolation, print) to C; compile with `cc -O2`. Classes/maps/closures/
+  match/try raise CompileError.
 - Benchmark fib(25), this machine: tree-walker 2.39s, VM 1.45s, C ~0.001s
   (`python3 benchmarks/bench.py`).

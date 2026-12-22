@@ -1,0 +1,10 @@
+// conformance: engines=interp,vm,c
+fn greet(name: string) -> string { return "Yo, " + name; }
+fn squares(n) { let xs = []; for i in range(n) { xs.push(i * i); } return xs; }
+print(greet("Xvn"));
+print("score {40 + 2}");
+let xs = squares(5);
+print(xs);
+let total = 0;
+for x in xs { total += x; }
+print(total);

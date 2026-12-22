@@ -1,0 +1,8 @@
+// conformance: engines=interp,vm,c
+print(1 + 2 * 3);
+print((1 + 2) * 3);
+print(10 % 3);
+print(10 / 2);
+print(-5 + 3);
+fn fib(n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+print(fib(15));

@@ -1,0 +1,3 @@
+// conformance: engines=vm
+// conformance: expect-error=break outside loop
+break;

@@ -1,0 +1,8 @@
+// conformance: engines=interp,vm,selfhost
+fn counter() { let n = 0; return fn() { n += 1; return n; }; }
+let c = counter(); c(); print(c());
+class Dog { init(n) { this.n = n; } speak() { return this.n + " woofs"; } }
+print(Dog("Rex").speak());
+print(match 2 { 1 => "one", 2 => "two", _ => "other" });
+try { throw "boom"; } catch (e) { print(e); }
+print([1, 2, 3] |> sum);

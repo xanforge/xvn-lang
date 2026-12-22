@@ -1,0 +1,17 @@
+// conformance: engines=interp,vm,selfhost
+class Todo {
+  init() { this.items = []; }
+  add(task) { this.items.push({task: task, done: false}); }
+  complete(i) { this.items[i].done = true; }
+  show() {
+    for pair in enumerate(this.items) {
+      let mark = pair[1].done ? "[x]" : "[ ]";
+      print("{pair[0]}. {mark} {pair[1].task}");
+    }
+  }
+}
+let todo = Todo();
+todo.add("Build a language");
+todo.add("Ship it");
+todo.complete(0);
+todo.show();

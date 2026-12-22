@@ -1,0 +1,8 @@
+// conformance: engines=interp,vm,selfhost
+// line comment
+/* block
+   comment */
+let a = 1
+let b = 2;
+print(a + b) // trailing
+print("http://not-a-comment");

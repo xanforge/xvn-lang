@@ -1,0 +1,23 @@
+// conformance: engines=interp,vm
+import math;
+import json;
+import string;
+print(math.floor(3.7));
+print(math.ceil(3.2));
+print(math.sqrt(16));
+print(math.pow(2, 10));
+print(math.round(2.567, 2));
+print(math.pi > 3.14);
+print(math.abs(-5));
+let d = json.parse("{\"a\": 1}");
+print(d.a);
+print(json.stringify({a: [1, true, null]}));
+print(json_parse("[1, 2]"));
+print(json_stringify({b: 2}));
+print(string.upper("xvn"));
+print(string.lower("XVN"));
+print(string.trim("  x  "));
+print(string.split("a b"));
+print(string.join("-", [1, 2]));
+print(string.contains("abc", "b"));
+print(string.replace("aaa", "a", "b"));

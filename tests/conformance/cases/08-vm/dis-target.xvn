@@ -1,0 +1,4 @@
+// conformance: engines=interp,vm
+fn add(a, b) { return a + b; }
+let total = add(20, 22);
+print(total);

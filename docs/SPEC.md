@@ -42,13 +42,18 @@ pattern    := NUMBER | STRING | "true"|"false"|"null" | IDENT | "_"
 - String interpolation: `"{expr}"` inside double-quoted strings.
 - Classes: single inheritance, `init` constructor, `this`, `super.method()`.
 - `throw` any value; `catch` also receives runtime error messages as strings.
-- Modules: builtin `math json time random fs http`, or `.xvn` files (namespace access).
+- Modules: builtin `math json time random fs file string http` + v2 `net dns
+  crypto bytes struct regex csv sqlite os sys thread pentest`, or `.xvn` files
+  (namespace access). Optional type annotations (`let x: int = 5;`,
+  `fn add(a: int) -> int`) are checked at runtime in both engines.
 - Errors report `file:line:col` with source line and caret.
 
 ## Aliases
 `elif` = else-if, `self` = `this`, `except` = `catch`. Builtin `Error` class:
 `class MyError extends Error {}` then `throw MyError("msg")`, caught value has `.message`.
-Stdlib modules: `math string random file fs time json http`.
+Stdlib modules: `math string random file fs time json http net dns crypto
+bytes struct regex csv sqlite os sys thread pentest`. Importing a module
+shadows a same-named builtin (e.g. `import bytes;` replaces `bytes()`).
 
 ## Garbage collection
 The reference interpreter runs on Python, so memory is managed by the host

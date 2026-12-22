@@ -10,7 +10,7 @@ Locals use numbered slots; closures capture enclosing slot arrays (upvalues).
 from dataclasses import dataclass, field
 from . import ast_nodes as A
 from .errors import XvnError
-from .interpreter import Interpreter, stringify, truthy, type_name, XvnInstance, XvnFunction, XvnClass, Namespace
+from .interpreter import Interpreter, stringify, truthy, type_name, check_type, XvnInstance, XvnFunction, XvnClass, Namespace
 from .errors import ThrowSignal
 
 class CompileError(XvnError): pass
@@ -22,32 +22,28 @@ class Code:
     consts: list = field(default_factory=list); code: list = field(default_factory=list)
     nlocals: int = 0; local_types: dict = field(default_factory=dict)
 
-def check_type(value, ann, what="value"):
-    if not ann: return
-    ok = {"int": isinstance(value,int) and not isinstance(value,bool),
-          "float": isinstance(value,(int,float)) and not isinstance(value,bool),
-          "number": isinstance(value,(int,float)) and not isinstance(value,bool),
-          "string": isinstance(value,str), "bool": isinstance(value,bool),
-          "list": isinstance(value,list), "map": isinstance(value,dict)}.get(ann, True)
-    if not ok: raise XvnError(f"type error: {what} annotated {ann}, got {type_name(value)}")
 
 class Compiler:
     def __init__(self, name="<main>", params=(), param_types=(), return_type="", parent=None):
         self.code = Code(name, list(params), list(param_types), return_type)
         self.parent = parent
-        self.scopes = [{}]  # name -> slot, nested blocks share function slots
+        self.scopes = [{}]  # name -> (slot, is_const); nested blocks share function slots
         self.loops = []
-        for p in params: self.declare(p)
-    def declare(self, name):
+        for i, p in enumerate(params):
+            slot = self.declare(p)
+            if i < len(self.code.param_types) and self.code.param_types[i]:
+                self.code.local_types[slot] = self.code.param_types[i]
+    def declare(self, name, const=False):
         slot = self.code.nlocals; self.code.nlocals += 1
-        self.scopes[-1][name] = slot; return slot
+        self.scopes[-1][name] = (slot, const)
+        return slot
     def resolve(self, name):
         for scope in reversed(self.scopes):
-            if name in scope: return ("local", scope[name])
+            if name in scope: return ("local", scope[name][0], scope[name][1])
         depth, parent = 1, self.parent
         while parent is not None:
             for scope in reversed(parent.scopes):
-                if name in scope: return ("upvalue", depth, scope[name])
+                if name in scope: return ("upvalue", depth, scope[name][0], scope[name][1])
             depth += 1; parent = parent.parent
         return ("global", name)
     def emit(self, op, arg=None):
@@ -67,13 +63,15 @@ class Compiler:
     def stmt(self, n):
         t = type(n).__name__
         if t == "Let":
-            slot = self.declare(n.name)
+            slot = self.declare(n.name, const=n.const)
             if n.type_ann: self.code.local_types[slot] = n.type_ann
+            self.emit("NEW_CELL", slot)
             if n.value is not None: self.expr(n.value)
             else: self.emit("LOAD_CONST", self.const(None))
             self.emit("STORE_LOCAL", slot)
         elif t == "FnDecl":
             slot = self.declare(n.name)
+            self.emit("NEW_CELL", slot)
             self.function(n); self.emit("STORE_LOCAL", slot)
         elif t == "ExprStmt":
             self.expr(n.expr); self.emit("POP")
@@ -101,6 +99,7 @@ class Compiler:
             self.emit("LOAD_LOCAL", idx_slot); self.emit("LOAD_LOCAL", iter_slot); self.emit("LEN")
             self.emit("BINARY", "<"); jf = self.emit("JUMP_IF_FALSE")
             self.emit("LOAD_LOCAL", iter_slot); self.emit("LOAD_LOCAL", idx_slot); self.emit("INDEX")
+            self.emit("NEW_CELL", var_slot)
             self.emit("STORE_LOCAL", var_slot)
             self.loops.append({"breaks":[], "continues":[], "continue_target":None})
             self.block(n.body); loop = self.loops.pop()
@@ -123,6 +122,7 @@ class Compiler:
             self.block(n.body)
         elif t == "ClassDecl":
             slot = self.declare(n.name)
+            self.emit("NEW_CELL", slot)
             if n.superclass: self.expr(A.Var(name=n.superclass, line=n.line, col=n.col))
             else: self.emit("LOAD_CONST", self.const(None))
             for m in n.methods: self.function(m)
@@ -135,6 +135,7 @@ class Compiler:
             self.patch(setup)
             self.scopes.append({})
             catch_slot = self.declare(n.catch_var)
+            self.emit("NEW_CELL", catch_slot)
             self.emit("STORE_LOCAL", catch_slot)
             for stmt in n.catch_body: self.stmt(stmt)
             self.scopes.pop()
@@ -143,6 +144,7 @@ class Compiler:
             self.expr(n.value); self.emit("THROW")
         elif t == "Import":
             slot = self.declare(n.alias)
+            self.emit("NEW_CELL", slot)
             self.emit("IMPORT", (n.path, n.alias)); self.emit("STORE_LOCAL", slot)
         else:
             raise CompileError(f"VM subset: {t} not supported yet (use tree-walker)", n.line, n.col)
@@ -203,6 +205,7 @@ class Compiler:
                 elif pattern.kind == "bind":
                     self.scopes.append({})
                     slot = self.declare(pattern.value)
+                    self.emit("NEW_CELL", slot)
                     self.emit("LOAD_LOCAL", tmp); self.emit("STORE_LOCAL", slot)
                     self.expr(expr); self.scopes.pop()
                     ends.append(self.emit("JUMP"))
@@ -233,8 +236,12 @@ class Compiler:
             target = n.target
             if isinstance(target, A.Var):
                 r = self.resolve(target.name)
-                if r[0] == "local": self.emit("STORE_LOCAL", r[1])
-                elif r[0] == "upvalue": self.emit("STORE_UPVALUE", (r[1], r[2]))
+                if r[0] == "local":
+                    if r[2]: self.emit("STORE_CONST", target.name)
+                    else: self.emit("STORE_LOCAL", r[1])
+                elif r[0] == "upvalue":
+                    if r[3]: self.emit("STORE_CONST", target.name)
+                    else: self.emit("STORE_UPVALUE", (r[1], r[2]))
                 else: self.emit("STORE_GLOBAL", r[1])
             elif isinstance(target, A.Index):
                 # stack: value value -> need obj,index,value: rotate via STORE_INDEX_VALUE
@@ -282,14 +289,15 @@ class Frame:
     def __init__(self, code, args, upvalues, this=None, klass=None):
         self.code, self.ip, self.stack, self.upvalues = code, 0, [], upvalues
         self.handlers, self.this, self.klass = [], this, klass
-        self.slots = [None]*max(code.nlocals, len(args))
+        self.slots = [[None] for _ in range(max(code.nlocals, len(args)))]
         for i, a in enumerate(args):
             if i < len(code.param_types): check_type(a, code.param_types[i], code.params[i])
-            self.slots[i] = a
+            self.slots[i][0] = a
 
 class VM:
     def __init__(self, output=None):
         self.host = Interpreter("", "<vm>", output=output)
+        self.host._vm_call = self.call  # host methods may call VM closures back
         self.globals = dict(self.host.globals.vars)
         self.output = self.host.output
     def run(self, code):
@@ -297,7 +305,7 @@ class VM:
     def call(self, callee, args):
         if isinstance(callee, VMFunction):
             if len(args) != len(callee.code.params):
-                raise XvnError(f"{callee.code.name} expects {len(callee.code.params)} args, got {len(args)}")
+                raise XvnError(f"{callee.code.name} expects {len(callee.code.params)} arguments, got {len(args)}")
             return self.execute(Frame(callee.code, args, callee.upvalues, callee.this, callee.klass))
         if isinstance(callee, VMClass):
             inst = XvnInstance(callee)
@@ -343,16 +351,22 @@ class VM:
             op, arg = code.code[frame.ip]; frame.ip += 1
             st = frame.stack
             if op == "LOAD_CONST": st.append(code.consts[arg])
-            elif op == "LOAD_LOCAL": st.append(frame.slots[arg])
+            elif op == "LOAD_LOCAL": st.append(frame.slots[arg][0])
+            elif op == "NEW_CELL": frame.slots[arg] = [None]
             elif op == "STORE_LOCAL":
                 v = st.pop(); check_type(v, code.local_types.get(arg,""), "variable")
-                frame.slots[arg] = v
-            elif op == "LOAD_UPVALUE": st.append(frame.upvalues[arg[0]-1][arg[1]])
-            elif op == "STORE_UPVALUE": frame.upvalues[arg[0]-1][arg[1]] = st.pop()
+                frame.slots[arg][0] = v
+            elif op == "STORE_CONST":
+                st.pop(); raise XvnError(f"cannot reassign const '{arg}'")
+            elif op == "LOAD_UPVALUE": st.append(frame.upvalues[arg[0]-1][arg[1]][0])
+            elif op == "STORE_UPVALUE": frame.upvalues[arg[0]-1][arg[1]][0] = st.pop()
             elif op == "LOAD_GLOBAL":
                 if arg not in self.globals: raise XvnError(f"undefined variable '{arg}'")
                 st.append(self.globals[arg])
-            elif op == "STORE_GLOBAL": self.globals[arg] = st.pop()
+            elif op == "STORE_GLOBAL":
+                if arg not in self.globals:
+                    raise XvnError(f"undefined variable '{arg}' (use let to declare)")
+                self.globals[arg] = st.pop()
             elif op == "POP": st.pop()
             elif op == "DUP": st.append(st[-1])
             elif op == "TO_STRING": st.append(stringify(st.pop()))
@@ -368,7 +382,10 @@ class VM:
                 st.append({pairs[i]: pairs[i+1] for i in range(0, len(pairs), 2)})
             elif op == "INDEX":
                 idx, obj = st.pop(), st.pop()
-                st.append(obj.get(idx) if isinstance(obj,dict) else obj[idx])
+                try:
+                    st.append(obj.get(idx) if isinstance(obj,dict) else obj[idx])
+                except Exception:
+                    raise XvnError(f"index {stringify(idx)} out of range / invalid")
             elif op == "MEMBER":
                 st.append(self.host.get_member(st.pop(), arg, None))
             elif op == "STORE_INDEX":
@@ -404,9 +421,18 @@ class VM:
                 if not m: raise XvnError(f"superclass has no method '{name}'")
                 st.append(self.call(m.bind(frame.this, klass), list(args)))
             elif op == "UNARY":
-                v = st.pop(); st.append(-v if arg=="-" else not truthy(v))
+                v = st.pop()
+                if arg == "-" and (not isinstance(v,(int,float)) or isinstance(v,bool)):
+                    raise XvnError("cannot negate non-number")
+                st.append(-v if arg=="-" else not truthy(v))
             elif op == "BINARY":
-                r, l = st.pop(), st.pop(); st.append(self.binary(arg, l, r))
+                r, l = st.pop(), st.pop()
+                try:
+                    st.append(self.binary(arg, l, r))
+                except XvnError:
+                    raise
+                except Exception as e:
+                    raise XvnError(f"invalid operation {type_name(l)} {arg} {type_name(r)}: {e}")
             elif op == "JUMP": frame.ip = arg
             elif op == "JUMP_IF_FALSE":
                 if not truthy(st.pop()): frame.ip = arg
@@ -414,8 +440,9 @@ class VM:
                 if truthy(st.pop()): frame.ip = arg
             elif op == "MAKE_FUNCTION":
                 sub = code.consts[arg]
-                # capture chain: [current slots] + current upvalues
-                st.append(VMFunction(sub, [frame.slots] + list(frame.upvalues)))
+                # capture chain: snapshot of current cell refs + current upvalues,
+                # so a fresh cell next loop iteration does not leak into old closures
+                st.append(VMFunction(sub, [list(frame.slots)] + list(frame.upvalues)))
             elif op == "CALL":
                 args = st[len(st)-arg:] if arg else []; del st[len(st)-arg:]
                 callee = st.pop(); st.append(self.call(callee, list(args)))
@@ -436,7 +463,9 @@ class VM:
             if r == 0: raise XvnError("division by zero")
             q = l/r
             return int(q) if isinstance(l,int) and isinstance(r,int) and q.is_integer() else q
-        if op == "%": return l%r
+        if op == "%":
+            if r == 0: raise XvnError("modulo by zero")
+            return l%r
         if op == "**": return l**r
         if op == "==": return l==r
         if op == "!=": return l!=r

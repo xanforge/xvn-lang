@@ -1,0 +1,13 @@
+// conformance: engines=interp,vm
+import regex;
+import csv;
+print(regex.test("^a", "abc"));
+print(regex.search("[0-9]+", "a42b"));
+print(regex.groups("([0-9]+)-([0-9]+)", "1-2"));
+print(regex.findall("[0-9]+", "a12 b34"));
+print(regex.replace("[0-9]", "#", "a1b2"));
+print(regex.split(",", "a,b"));
+print(regex.search("z", "abc"));
+print(csv.parse("a,b\n1,2"));
+print(csv.parse_map("a,b\n1,2")[0].a);
+print(csv.stringify([["a", "b"]]).trim());

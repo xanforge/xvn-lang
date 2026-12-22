@@ -1,0 +1,17 @@
+// conformance: engines=interp,vm
+import os;
+import sys;
+print(os.env("XVN_CONF_MISSING", "fallback"));
+print(os.path_join("a", "b"));
+print(type(os.cwd()));
+print(type(os.platform()));
+print(os.exists("."));
+print(os.is_dir("."));
+print(os.mkdir("conf-dir"));
+print(os.is_dir("conf-dir"));
+print(os.listdir(".").contains("conf-dir"));
+print(sys.version());
+print(type(sys.platform));
+print(type(sys.python()));
+print(sys.argv());
+print(os.args());

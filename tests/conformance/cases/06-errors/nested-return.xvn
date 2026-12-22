@@ -1,0 +1,9 @@
+// conformance: engines=interp,vm,selfhost
+try {
+  try { throw "x"; } catch (e) { throw e + "y"; }
+} catch (e) { print(e); }
+fn f() { try { return 1; } catch (e) { return 2; } }
+print(f());
+fn risky(x) { if (x < 0) { throw "neg"; } return x; }
+try { risky(-1); } catch (e) { print(e); }
+print(risky(5));

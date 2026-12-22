@@ -26,12 +26,25 @@ def type_name(v):
     if callable(v) or isinstance(v, XvnFunction): return "function"
     return type(v).__name__
 
+def check_type(value, ann, what="value"):
+    """Runtime check for optional type annotations (shared by interp + VM)."""
+    if not ann: return
+    ok = {"int": isinstance(value,int) and not isinstance(value,bool),
+          "float": isinstance(value,(int,float)) and not isinstance(value,bool),
+          "number": isinstance(value,(int,float)) and not isinstance(value,bool),
+          "string": isinstance(value,str), "bool": isinstance(value,bool),
+          "list": isinstance(value,list), "map": isinstance(value,dict)}.get(ann, True)
+    if not ok: raise XvnError(f"type error: {what} annotated {ann}, got {type_name(value)}")
+
 class Environment:
     def __init__(self, parent=None):
-        self.vars = {}; self.consts = set(); self.parent = parent
-    def define(self, name, value, const=False):
+        self.vars = {}; self.consts = set(); self.types = {}; self.parent = parent
+    def define(self, name, value, const=False, type_ann=""):
+        check_type(value, type_ann, name)
         self.vars[name] = value
         if const: self.consts.add(name)
+        if type_ann: self.types[name] = type_ann
+        elif name in self.types: del self.types[name]
         return value
     def lookup_env(self, name):
         env = self
@@ -47,13 +60,18 @@ class Environment:
         env = self.lookup_env(name)
         if env is None: interp.error(f"undefined variable '{name}' (use let to declare)", node)
         if name in env.consts: interp.error(f"cannot reassign const '{name}'", node)
+        check_type(value, env.types.get(name, ""), name)
         env.vars[name] = value; return value
 
 class XvnFunction:
-    def __init__(self, params, body, closure, name="", this=None, klass=None):
+    def __init__(self, params, body, closure, name="", this=None, klass=None,
+                 param_types=None, return_type=""):
         self.params, self.body, self.closure, self.name = params, body, closure, name
         self.this, self.klass = this, klass
-    def bind(self, this, klass): return XvnFunction(self.params, self.body, self.closure, self.name, this, klass)
+        self.param_types, self.return_type = param_types or [], return_type
+    def bind(self, this, klass):
+        return XvnFunction(self.params, self.body, self.closure, self.name, this, klass,
+                           self.param_types, self.return_type)
     def __repr__(self): return f"<fn {self.name or 'anonymous'}>"
 
 class XvnClass:
@@ -82,6 +100,7 @@ class Interpreter:
         self.base_dir = base_dir or os.getcwd()
         self.globals = Environment()
         self.trace_fn = None; self.profile = {}; self._script_args = []
+        self._call_depth = 0; self.max_call_depth = 400
         from .stdlib import install_builtins
         install_builtins(self)
         decl = parse("class Error { init(message) { this.message = message; } toString() { return this.message; } }").body[0]
@@ -109,15 +128,20 @@ class Interpreter:
         return self.eval(node, env)
     # statements
     def exec_Let(self, n, env):
-        return env.define(n.name, self.eval(n.value, env) if n.value is not None else None, n.const)
+        return env.define(n.name, self.eval(n.value, env) if n.value is not None else None,
+                          n.const, getattr(n, "type_ann", ""))
     def exec_FnDecl(self, n, env):
-        return env.define(n.name, XvnFunction(n.params, n.body, env, n.name))
+        return env.define(n.name, XvnFunction(n.params, n.body, env, n.name,
+                          param_types=getattr(n, "param_types", []),
+                          return_type=getattr(n, "return_type", "")))
     def exec_ClassDecl(self, n, env):
         superclass = None
         if n.superclass:
             superclass = env.get(n.superclass, n, self)
             if not isinstance(superclass, XvnClass): self.error(f"'{n.superclass}' is not a class", n)
-        methods = {m.name: XvnFunction(m.params, m.body, env, m.name) for m in n.methods}
+        methods = {m.name: XvnFunction(m.params, m.body, env, m.name,
+                   param_types=getattr(m, "param_types", []),
+                   return_type=getattr(m, "return_type", "")) for m in n.methods}
         return env.define(n.name, XvnClass(n.name, superclass, methods))
     def exec_If(self, n, env):
         if truthy(self.eval(n.cond, env)): return self.exec_block(n.then, Environment(env))
@@ -215,6 +239,12 @@ class Interpreter:
                 return l + r
             if op == "-": return l - r
             if op == "*":
+                if isinstance(l,(str,list,bytes)) and isinstance(r,int) \
+                        and len(l) * max(r,0) > 10_000_000:
+                    self.error("repeat result too large (>10M elements)", n)
+                if isinstance(r,(str,list,bytes)) and isinstance(l,int) \
+                        and len(r) * max(l,0) > 10_000_000:
+                    self.error("repeat result too large (>10M elements)", n)
                 if isinstance(l,str) and isinstance(r,int): return l * r
                 return l * r
             if op == "/":
@@ -291,7 +321,10 @@ class Interpreter:
         if isinstance(obj, str) and name == "length": return len(obj)
         if isinstance(obj, list) and name == "length": return len(obj)
         self.error(f"{type_name(obj)} has no member '{name}'", node)
-    def eval_FnExpr(self, n, env): return XvnFunction(n.params, n.body, env, n.name)
+    def eval_FnExpr(self, n, env):
+        return XvnFunction(n.params, n.body, env, n.name,
+                           param_types=getattr(n, "param_types", []),
+                           return_type=getattr(n, "return_type", ""))
     def eval_Match(self, n, env):
         subject = self.eval(n.subject, env)
         for pattern, expr in n.arms:
@@ -314,6 +347,24 @@ class Interpreter:
         args = [self.eval(a, env) for a in n.args]
         return self.call(callee, args, n)
     def call(self, callee, args, node=None):
+        # Bounded recursion: clean XvnError instead of a raw Python
+        # RecursionError traceback (or C-stack exhaustion via the CLI's
+        # raised recursion limit).
+        if isinstance(callee, (XvnFunction, XvnClass)):
+            if self._call_depth >= self.max_call_depth:
+                self.error(f"maximum call depth ({self.max_call_depth}) "
+                           "exceeded - infinite recursion?", node)
+            self._call_depth += 1
+            try:
+                return self._call_inner(callee, args, node)
+            finally:
+                self._call_depth -= 1
+        return self._call_inner(callee, args, node)
+
+    def _call_inner(self, callee, args, node=None):
+        vm_call = getattr(self, "_vm_call", None)
+        if vm_call is not None and type(callee).__name__ in ("VMFunction", "VMClass"):
+            return vm_call(callee, args)
         if isinstance(callee, XvnClass):
             inst = XvnInstance(callee)
             m, klass = callee.find_method("init")
@@ -338,10 +389,14 @@ class Interpreter:
         if len(args) != len(callee.params):
             self.error(f"{callee.name or 'function'} expects {len(callee.params)} arguments, got {len(args)}", node)
         env = Environment(callee.closure)
-        for p, a in zip(callee.params, args): env.define(p, a)
+        for i, (p, a) in enumerate(zip(callee.params, args)):
+            ann = callee.param_types[i] if i < len(callee.param_types) else ""
+            env.define(p, a, type_ann=ann)
         if callee.this is not None:
             env.define("this", callee.this)
             if callee.klass and callee.klass.superclass:
                 env.define("__super__", callee.klass.superclass)
-        try: return self.exec_block(callee.body, env)
-        except ReturnSignal as r: return r.value
+        try: result = self.exec_block(callee.body, env)
+        except ReturnSignal as r: result = r.value
+        check_type(result, callee.return_type, "return value")
+        return result

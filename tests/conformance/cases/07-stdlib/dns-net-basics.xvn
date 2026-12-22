@@ -1,0 +1,7 @@
+// conformance: engines=interp,vm
+import dns;
+import net;
+print(dns.resolve("localhost"));
+print(len(dns.lookup("localhost")) > 0);
+print(net.resolve("localhost"));
+print(net.port_open("127.0.0.1", 1, 0.2));

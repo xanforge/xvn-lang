@@ -1,0 +1,14 @@
+// conformance: engines=interp,vm,selfhost
+class A {
+  init(n) { self.n = n; }
+  describe() { return "A" + str(self.n); }
+}
+class B extends A {
+  init(n) { super.init(n); this.m = n * 2; }
+}
+let b = B(3);
+print(b.n);
+print(b.m);
+print(b.describe());
+class Empty { hi() { return 1; } }
+print(Empty().hi());

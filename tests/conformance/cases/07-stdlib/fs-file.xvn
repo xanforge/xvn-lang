@@ -1,0 +1,11 @@
+// conformance: engines=interp,vm
+import fs;
+import file;
+print(fs.write("conf-tmp.txt", "hello xvn"));
+print(fs.read("conf-tmp.txt"));
+print(fs.exists("conf-tmp.txt"));
+print(file.exists("conf-tmp.txt"));
+print(file.read("conf-tmp.txt"));
+write_file("conf-tmp2.txt", "second");
+print(read_file("conf-tmp2.txt"));
+print(fs.exists("conf-missing.txt"));

@@ -1,0 +1,16 @@
+// conformance: engines=interp,vm
+import bytes;
+import struct;
+let b = bytes.from_string("hello");
+print(type(b));
+print(b.hex());
+print(b.decode());
+print(bytes.to_string(b));
+print(bytes.length(b));
+print(bytes.concat(b, b).length());
+print(bytes.slice(b, 1, 3).decode());
+print(bytes.at(b, 0));
+print(bytes.from_hex("ff").length());
+print(b.contains("ell"));
+print(struct.size(">I"));
+print(struct.unpack(">IH", struct.pack(">IH", [258, 7])));

@@ -1,0 +1,4 @@
+// conformance: engines=interp,vm,selfhost
+class MyError extends Error {}
+try { throw MyError("boom"); } catch (e) { print(e.message); }
+try { throw Error("plain"); } except (e) { print(e.message); }

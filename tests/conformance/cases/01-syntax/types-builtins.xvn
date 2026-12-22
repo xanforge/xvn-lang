@@ -1,0 +1,26 @@
+// conformance: engines=interp,vm,selfhost
+print(type(1));
+print(type(1.5));
+print(type("s"));
+print(type(true));
+print(type(null));
+print(type([1]));
+print(type({a: 1}));
+print(type(print));
+print(int("42"));
+print(float("2.5"));
+print(str(4.0));
+print(bool(1));
+print(bool(0));
+print(abs(-7));
+print(min([3, 1, 2]));
+print(max(3, 9, 4));
+print(sum([1, 2, 3]));
+print(sorted([3, 1, 2]));
+print(reversed([1, 2, 3]));
+print(enumerate(["a", "b"]));
+print(zip([1, 2], ["a", "b"]));
+print(range(3));
+print(range(1, 10, 3));
+print(keys({a: 1}));
+print(values({a: 1}));

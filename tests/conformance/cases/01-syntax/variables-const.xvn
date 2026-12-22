@@ -1,0 +1,14 @@
+// conformance: engines=interp,vm,selfhost
+let x = 1;
+x += 4;
+x -= 2;
+x *= 3;
+x /= 3;
+print(x);
+const PI = 3;
+print(PI);
+let uninit;
+print(uninit);
+let shadow = 1;
+if (true) { let shadow = 2; print(shadow); }
+print(shadow);

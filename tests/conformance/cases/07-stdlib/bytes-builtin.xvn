@@ -1,0 +1,4 @@
+// conformance: engines=interp,vm
+print(type(bytes("hi")));
+print(bytes("hi").hex());
+print(bytes().length());

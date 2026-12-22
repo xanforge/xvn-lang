@@ -1,0 +1,3 @@
+// conformance: engines=interp,vm
+// conformance: expect-error=undefined variable 'x' (use let to declare)
+x = 5;

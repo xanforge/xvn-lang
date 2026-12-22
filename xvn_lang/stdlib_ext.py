@@ -227,7 +227,7 @@ def ext_module(name, interp):
         return Namespace("sys", {
             "argv": lambda: list(getattr(interp, "_script_args", [])),
             "exit": lambda code=0: (_ for _ in ()).throw(SystemExit(int(code))),
-            "platform": lambda: sys.platform, "version": lambda: "2.0.0",
+            "platform": sys.platform, "version": lambda: "2.0.0",
             "python": lambda: platform.python_version(),
         })
     if name == "thread":

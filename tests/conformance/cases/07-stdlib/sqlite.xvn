@@ -1,0 +1,11 @@
+// conformance: engines=interp,vm
+import sqlite;
+let db = sqlite.open();
+db.execute("CREATE TABLE t (name TEXT, rr REAL)");
+print(db.execute("INSERT INTO t VALUES (?, ?)", ["XAUUSD", 12.5]));
+db.execute("INSERT INTO t VALUES (?, ?)", ["GER40", 8.0]);
+let rows = db.query("SELECT name, rr FROM t ORDER BY rr DESC");
+print(rows[0].name);
+print(rows[1].name);
+print(len(rows));
+print(db.close());

@@ -1,0 +1,10 @@
+// conformance: engines=interp,vm,c
+fn dbl(x) { return x * 2; }
+print(21 |> dbl);
+print(1 < 2 ? "y" : "n");
+let s = 0;
+for i in range(10) { if (i == 3) { continue; } if (i == 6) { break; } s += i; }
+print(s);
+let i = 0;
+while (i < 3) { i += 1; }
+print(i);

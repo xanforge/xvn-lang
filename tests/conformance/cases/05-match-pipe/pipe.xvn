@@ -1,0 +1,9 @@
+// conformance: engines=interp,vm,selfhost
+fn dbl(x) { return x * 2; }
+fn inc(x) { return x + 1; }
+fn add(a, b) { return a + b; }
+print(21 |> dbl);
+print(3 |> dbl |> inc);
+print(1 |> add(2));
+print([1, 2, 3] |> sum);
+print("xvn" |> len);

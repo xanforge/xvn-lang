@@ -1,0 +1,4 @@
+// conformance: engines=interp,vm
+import "util.xvn" as util;
+print(util.double(21));
+print(util.VERSION);

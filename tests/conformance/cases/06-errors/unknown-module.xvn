@@ -1,0 +1,3 @@
+// conformance: engines=interp,vm
+// conformance: expect-error=module not found: nosuchmod
+import nosuchmod;

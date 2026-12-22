@@ -1,0 +1,6 @@
+// conformance: engines=interp,vm
+const X = 1;
+try { X = 2; print("ran"); } catch (e) { print(e); }
+print(X);
+fn f() { X = 3; }
+try { f(); print("ran2"); } catch (e) { print(e); }

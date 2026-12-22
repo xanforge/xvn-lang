@@ -1,0 +1,12 @@
+// conformance: engines=interp,vm,selfhost
+fn label(score) {
+  return match score { 100 => "perfect", 0 => "zero", n => "scored {n}" };
+}
+print(label(100));
+print(label(0));
+print(label(42));
+print(match "a" { "a" => "A", _ => "other" });
+print(match true { true => "T", _ => "F" });
+print(match null { null => "N", _ => "X" });
+print(match 99 { 1 => "one", y => y + 1 });
+print(match 5 { 1 => "one" });

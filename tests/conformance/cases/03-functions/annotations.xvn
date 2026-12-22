@@ -1,0 +1,12 @@
+// conformance: engines=interp,vm
+let x: int = 5;
+let name: string = "Xvn";
+fn add(a: int, b: int) -> int { return a + b + x; }
+print(add(1, 2));
+print(name);
+try { let bad: int = "no"; print("ran"); } catch (e) { print("caught-let"); }
+try { print(add("a", 2)); } catch (e) { print("caught-param"); }
+fn wrong() -> int { return "no"; }
+try { print(wrong()); } catch (e) { print("caught-return"); }
+try { x = "s"; } catch (e) { print("caught-assign"); }
+print(x);

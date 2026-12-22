@@ -1,0 +1,8 @@
+// conformance: engines=interp,vm
+import thread;
+let t = thread.spawn(fn(x) { return x * 3; }, [7]);
+print(t.join());
+print(t.alive());
+print(thread.parallel_map(fn(x) { return x + 1; }, [1, 2, 3]));
+thread.sleep(0.01);
+print("done");

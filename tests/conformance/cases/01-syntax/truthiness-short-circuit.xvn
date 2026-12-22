@@ -1,0 +1,9 @@
+// conformance: engines=interp,vm,selfhost
+fn boom() { print("boom"); return true; }
+print(false and boom());
+print(true or boom());
+print(0 ? "t" : "f");
+print("" ? "t" : "f");
+print(null ? "t" : "f");
+print([] ? "t" : "f");
+print("x" ? "t" : "f");

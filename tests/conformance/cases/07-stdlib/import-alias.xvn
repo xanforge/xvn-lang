@@ -1,0 +1,5 @@
+// conformance: engines=interp,vm
+import math as m;
+print(m.floor(1.9));
+import math;
+print(math.floor(2.9));

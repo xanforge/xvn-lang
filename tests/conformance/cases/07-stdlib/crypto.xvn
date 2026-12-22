@@ -1,0 +1,14 @@
+// conformance: engines=interp,vm
+import crypto;
+print(crypto.sha256("abc"));
+print(crypto.md5("hello"));
+print(crypto.sha1("abc"));
+print(crypto.sha512("abc").length());
+print(crypto.hash("sha256", "abc") == crypto.sha256("abc"));
+print(crypto.hmac_sha256("key", "msg").length());
+print(crypto.base64_encode("hi"));
+print(crypto.base64_decode("aGk=").decode());
+print(crypto.hex_encode("hi"));
+print(crypto.hex_decode("6869").decode());
+print(crypto.random_bytes(4).length());
+print(crypto.pbkdf2("pw", "salt", 1000).length());

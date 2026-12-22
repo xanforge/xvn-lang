@@ -1,0 +1,14 @@
+// conformance: engines=interp,vm
+import time;
+import random;
+random.seed(42);
+print(random.int(1, 100));
+print(random.choice(["only"]));
+print(type(random.float()));
+print(type(time.now()));
+print(time.now() > 0);
+time.sleep(0.01);
+sleep(0.01);
+print(type(now()));
+print(random_int(5, 5));
+print(type(random_float()));

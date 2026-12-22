@@ -1,0 +1,19 @@
+// conformance: engines=interp,vm,selfhost
+fn counter(start) {
+  let n = start;
+  return fn() { n += 1; return n; };
+}
+let c = counter(10);
+print(c());
+print(c());
+let n = 0;
+fn inc() { n += 1; }
+inc(); inc();
+print(n);
+let fns = [];
+for i in range(3) { fns.push(fn() { return i; }); }
+print(fns[0]());
+print(fns[1]());
+print(fns[2]());
+let g = fn(n) { return n == 0 ? 0 : g(n - 1) + 1; };
+print(g(3));

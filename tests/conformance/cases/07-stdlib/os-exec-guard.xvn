@@ -1,0 +1,3 @@
+// conformance: engines=interp,vm
+import os;
+try { os.exec("echo hi"); print("ran"); } catch (e) { print("guarded"); }

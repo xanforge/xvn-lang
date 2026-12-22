@@ -1,0 +1,4 @@
+// conformance: engines=interp,vm
+// conformance: expect-error=expects 1 arguments, got 0
+fn f(a) { return a; }
+print(f());

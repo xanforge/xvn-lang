@@ -1,0 +1,12 @@
+// conformance: engines=interp,vm,selfhost
+class Animal {
+  init(name) { this.name = name; }
+  speak() { return this.name + " makes a sound"; }
+}
+class Dog extends Animal {
+  speak() { return super.speak() + " - woof"; }
+}
+print(Dog("Rex").speak());
+print(Animal("Cat").speak());
+class Puppy extends Dog {}
+print(Puppy("Pip").speak());

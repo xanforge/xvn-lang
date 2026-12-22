@@ -267,4 +267,8 @@ class Parser:
         return self.node(A.Match, t, subject=subject, arms=arms)
 
 def parse(source, filename="<xvn>"):
-    return Parser(source, filename).parse()
+    try:
+        return Parser(source, filename).parse()
+    except RecursionError:
+        raise XvnError("program nested too deeply (parser recursion limit)",
+                       1, 1, source, filename)

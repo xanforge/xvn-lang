@@ -54,6 +54,20 @@ fn fnRest(p) {
   if (matchTok(p, "-")) { expect(p, ">"); expectIdent(p); }
   return [params, parseBlock(p)];
 }
+fn parseIfRest(p) {
+  advance(p); expect(p, "(");
+  let cond = parseExpr(p); expect(p, ")");
+  let thenBody = parseBlock(p);
+  let elseBody = [];
+  if (check(p, "elif")) {
+    elseBody = [parseIfRest(p)];
+  } else if (matchTok(p, "else")) {
+    if (check(p, "if")) { elseBody = [parseStatement(p)]; }
+    else { elseBody = parseBlock(p); }
+  }
+  let nd = node("if"); nd.cond = cond; nd.thenBody = thenBody; nd.elseBody = elseBody;
+  return nd;
+}
 fn parseStatement(p) {
   let t = peek(p);
   if (t.type == "KW") {
@@ -91,26 +105,7 @@ fn parseStatement(p) {
       let nd = node("class"); nd.name = name; nd.superclass = superclass; nd.methods = methods;
       return nd;
     }
-    if (t.value == "if") {
-      advance(p); expect(p, "(");
-      let cond = parseExpr(p); expect(p, ")");
-      let thenBody = parseBlock(p);
-      let elseBody = [];
-      if (check(p, "elif")) {
-        advance(p); expect(p, "(");
-        let econd = parseExpr(p); expect(p, ")");
-        let ethen = parseBlock(p);
-        let eelse = [];
-        if (matchTok(p, "else")) { eelse = parseBlock(p); }
-        let endif = node("if"); endif.cond = econd; endif.thenBody = ethen; endif.elseBody = eelse;
-        elseBody = [endif];
-      } else if (matchTok(p, "else")) {
-        if (check(p, "if")) { elseBody = [parseStatement(p)]; }
-        else { elseBody = parseBlock(p); }
-      }
-      let nd = node("if"); nd.cond = cond; nd.thenBody = thenBody; nd.elseBody = elseBody;
-      return nd;
-    }
+    if (t.value == "if") { return parseIfRest(p); }
     if (t.value == "while") {
       advance(p); expect(p, "(");
       let cond = parseExpr(p); expect(p, ")");
