@@ -1,0 +1,381 @@
+// Xvn recursive-descent parser, written in Xvn. AST nodes are maps {kind: ...}.
+import "lexer.xvn" as lexer;
+
+fn peek(p) { return p.toks[p.pos]; }
+fn advance(p) { let t = p.toks[p.pos]; if (t.type != "EOF") { p.pos += 1; } return t; }
+fn check(p, v) { let t = peek(p); return (t.type == "SYM" or t.type == "KW") and t.value == v; }
+fn matchTok(p, v) { if (check(p, v)) { advance(p); return true; } return false; }
+fn expect(p, v) {
+  if (check(p, v)) { return advance(p); }
+  throw "parse error line " + str(peek(p).line) + ": expected " + v + " got " + str(peek(p).value);
+}
+fn expectIdent(p) {
+  let t = peek(p);
+  if (t.type == "IDENT") { advance(p); return t.value; }
+  throw "parse error line " + str(t.line) + ": expected name got " + str(t.value);
+}
+fn node(kind) { return {kind: kind}; }
+
+fn parse(src) {
+  let p = {toks: lexer.tokenize(src), pos: 0};
+  let body = [];
+  while (peek(p).type != "EOF") {
+    if (matchTok(p, ";")) { continue; }
+    body.push(parseStatement(p));
+  }
+  return body;
+}
+fn parseExprOnly(src) {
+  let p = {toks: lexer.tokenize(src), pos: 0};
+  return parseExpr(p);
+}
+fn parseBlock(p) {
+  expect(p, "\{");
+  let body = [];
+  while (not check(p, "\}")) {
+    if (matchTok(p, ";")) { continue; }
+    body.push(parseStatement(p));
+  }
+  expect(p, "\}");
+  return body;
+}
+fn fnRest(p) {
+  expect(p, "(");
+  let params = [];
+  if (not check(p, ")")) {
+    params.push(expectIdent(p));
+    if (matchTok(p, ":")) { expectIdent(p); }
+    while (matchTok(p, ",")) {
+      params.push(expectIdent(p));
+      if (matchTok(p, ":")) { expectIdent(p); }
+    }
+  }
+  expect(p, ")");
+  if (matchTok(p, "-")) { expect(p, ">"); expectIdent(p); }
+  return [params, parseBlock(p)];
+}
+fn parseStatement(p) {
+  let t = peek(p);
+  if (t.type == "KW") {
+    if (t.value == "let" or t.value == "const") {
+      advance(p);
+      let name = expectIdent(p);
+      if (matchTok(p, ":")) { expectIdent(p); }
+      let value = null;
+      if (matchTok(p, "=")) { value = parseExpr(p); }
+      matchTok(p, ";");
+      let nd = node("let"); nd.name = name; nd.value = value; nd.isConst = t.value == "const";
+      return nd;
+    }
+    if (t.value == "fn" and p.toks[p.pos + 1].type == "IDENT") {
+      advance(p);
+      let name = advance(p).value;
+      let rest = fnRest(p);
+      let nd = node("fndecl"); nd.name = name; nd.params = rest[0]; nd.body = rest[1];
+      return nd;
+    }
+    if (t.value == "class") {
+      advance(p);
+      let name = expectIdent(p);
+      let superclass = null;
+      if (matchTok(p, "extends")) { superclass = expectIdent(p); }
+      expect(p, "\{");
+      let methods = [];
+      while (not check(p, "\}")) {
+        matchTok(p, "fn");
+        let mname = expectIdent(p);
+        let rest = fnRest(p);
+        methods.push({name: mname, params: rest[0], body: rest[1]});
+      }
+      expect(p, "\}");
+      let nd = node("class"); nd.name = name; nd.superclass = superclass; nd.methods = methods;
+      return nd;
+    }
+    if (t.value == "if") {
+      advance(p); expect(p, "(");
+      let cond = parseExpr(p); expect(p, ")");
+      let thenBody = parseBlock(p);
+      let elseBody = [];
+      if (check(p, "elif")) {
+        advance(p); expect(p, "(");
+        let econd = parseExpr(p); expect(p, ")");
+        let ethen = parseBlock(p);
+        let eelse = [];
+        if (matchTok(p, "else")) { eelse = parseBlock(p); }
+        let endif = node("if"); endif.cond = econd; endif.thenBody = ethen; endif.elseBody = eelse;
+        elseBody = [endif];
+      } else if (matchTok(p, "else")) {
+        if (check(p, "if")) { elseBody = [parseStatement(p)]; }
+        else { elseBody = parseBlock(p); }
+      }
+      let nd = node("if"); nd.cond = cond; nd.thenBody = thenBody; nd.elseBody = elseBody;
+      return nd;
+    }
+    if (t.value == "while") {
+      advance(p); expect(p, "(");
+      let cond = parseExpr(p); expect(p, ")");
+      let nd = node("while"); nd.cond = cond; nd.body = parseBlock(p);
+      return nd;
+    }
+    if (t.value == "for") {
+      advance(p);
+      let varName = expectIdent(p);
+      expect(p, "in");
+      let iterable = parseExpr(p);
+      let nd = node("for"); nd.varName = varName; nd.iterable = iterable; nd.body = parseBlock(p);
+      return nd;
+    }
+    if (t.value == "return") {
+      advance(p);
+      let value = null;
+      if (not check(p, ";") and not check(p, "\}") and peek(p).type != "EOF") { value = parseExpr(p); }
+      matchTok(p, ";");
+      let nd = node("return"); nd.value = value;
+      return nd;
+    }
+    if (t.value == "break") { advance(p); matchTok(p, ";"); return node("break"); }
+    if (t.value == "continue") { advance(p); matchTok(p, ";"); return node("continue"); }
+    if (t.value == "try") {
+      advance(p);
+      let body = parseBlock(p);
+      if (not matchTok(p, "catch")) { expect(p, "except"); } expect(p, "(");
+      let varName = expectIdent(p); expect(p, ")");
+      let nd = node("try"); nd.body = body; nd.varName = varName; nd.catchBody = parseBlock(p);
+      return nd;
+    }
+    if (t.value == "throw") {
+      advance(p);
+      let nd = node("throw"); nd.value = parseExpr(p);
+      matchTok(p, ";");
+      return nd;
+    }
+    if (t.value == "import") {
+      advance(p);
+      let path = "";
+      if (peek(p).type == "STRING") {
+        let parts = advance(p).value;
+        for part in parts { if (part[0] == "lit") { path += part[1]; } }
+      } else { path = expectIdent(p); }
+      let alias = path;
+      if (matchTok(p, "as")) { alias = expectIdent(p); }
+      matchTok(p, ";");
+      let nd = node("import"); nd.path = path; nd.alias = alias;
+      return nd;
+    }
+  }
+  if (check(p, "\{")) {
+    let nd = node("block"); nd.body = parseBlock(p);
+    return nd;
+  }
+  let expr = parseExpr(p);
+  matchTok(p, ";");
+  let nd = node("exprstmt"); nd.expr = expr;
+  return nd;
+}
+fn parseExpr(p) {
+  let left = parseTernary(p);
+  while (check(p, "|>")) {
+    advance(p);
+    let right = parseTernary(p);
+    if (right.kind == "call") {
+      right.args = [left] + right.args;
+      left = right;
+    } else {
+      let nd = node("call"); nd.callee = right; nd.args = [left];
+      left = nd;
+    }
+  }
+  return left;
+}
+fn parseTernary(p) {
+  let cond = parseOr(p);
+  if (matchTok(p, "?")) {
+    let thenExpr = parseExpr(p);
+    expect(p, ":");
+    let nd = node("ternary"); nd.cond = cond; nd.thenExpr = thenExpr; nd.elseExpr = parseTernary(p);
+    return nd;
+  }
+  return cond;
+}
+fn binaryLevel(p, sub, ops) {
+  let left = apply(sub, [p]);
+  while (peek(p).type == "SYM" and ops.contains(peek(p).value)) {
+    let op = advance(p).value;
+    let nd = node("binary"); nd.op = op; nd.left = left; nd.right = apply(sub, [p]);
+    left = nd;
+  }
+  return left;
+}
+fn parseOr(p) {
+  let left = parseAnd(p);
+  while (peek(p).value == "or" or peek(p).value == "||") {
+    advance(p);
+    let nd = node("logical"); nd.op = "or"; nd.left = left; nd.right = parseAnd(p);
+    left = nd;
+  }
+  return left;
+}
+fn parseAnd(p) {
+  let left = parseEquality(p);
+  while (peek(p).value == "and" or peek(p).value == "&&") {
+    advance(p);
+    let nd = node("logical"); nd.op = "and"; nd.left = left; nd.right = parseEquality(p);
+    left = nd;
+  }
+  return left;
+}
+fn parseEquality(p) { return binaryLevel(p, parseComparison, ["==", "!="]); }
+fn parseComparison(p) { return binaryLevel(p, parseAdditive, ["<", "<=", ">", ">="]); }
+fn parseAdditive(p) { return binaryLevel(p, parseMultiplicative, ["+", "-"]); }
+fn parseMultiplicative(p) { return binaryLevel(p, parsePower, ["*", "/", "%"]); }
+fn parsePower(p) {
+  let left = parseUnary(p);
+  if (matchTok(p, "**")) {
+    let nd = node("binary"); nd.op = "**"; nd.left = left; nd.right = parsePower(p);
+    return nd;
+  }
+  return left;
+}
+fn parseUnary(p) {
+  let t = peek(p);
+  if (t.value == "-" or t.value == "!" or t.value == "not") {
+    advance(p);
+    let nd = node("unary"); nd.op = t.value; nd.operand = parseUnary(p);
+    return nd;
+  }
+  return parsePostfix(p);
+}
+fn parsePostfix(p) {
+  let expr = parsePrimary(p);
+  while (true) {
+    if (matchTok(p, "(")) {
+      let args = [];
+      if (not check(p, ")")) {
+        args.push(parseExpr(p));
+        while (matchTok(p, ",")) { args.push(parseExpr(p)); }
+      }
+      expect(p, ")");
+      let nd = node("call"); nd.callee = expr; nd.args = args;
+      expr = nd;
+    } else if (matchTok(p, "[")) {
+      let nd = node("index"); nd.obj = expr; nd.index = parseExpr(p);
+      expect(p, "]");
+      expr = nd;
+    } else if (matchTok(p, ".")) {
+      let nd = node("member"); nd.obj = expr; nd.name = expectIdent(p);
+      expr = nd;
+    } else if (["=", "+=", "-=", "*=", "/="].contains(peek(p).value)) {
+      let op = advance(p).value;
+      let nd = node("assign"); nd.target = expr; nd.value = parseExpr(p); nd.op = op;
+      expr = nd;
+    } else { break; }
+  }
+  return expr;
+}
+fn parsePrimary(p) {
+  let t = peek(p);
+  if (t.type == "NUMBER") {
+    advance(p);
+    let nd = node("literal"); nd.value = t.value;
+    return nd;
+  }
+  if (t.type == "STRING") {
+    advance(p);
+    let allLit = true;
+    for part in t.value { if (part[0] != "lit") { allLit = false; } }
+    if (allLit) {
+      let s = "";
+      for part in t.value { s += part[1]; }
+      let nd = node("literal"); nd.value = s;
+      return nd;
+    }
+    let parts = [];
+    for part in t.value {
+      if (part[0] == "lit") { parts.push(["lit", part[1]]); }
+      else { parts.push(["expr", parseExprOnly(part[1])]); }
+    }
+    let nd = node("interp"); nd.parts = parts;
+    return nd;
+  }
+  if (t.type == "IDENT") {
+    advance(p);
+    let nd = node("var"); nd.name = t.value;
+    return nd;
+  }
+  if (t.type == "KW") {
+    if (t.value == "true") { advance(p); let nd = node("literal"); nd.value = true; return nd; }
+    if (t.value == "false") { advance(p); let nd = node("literal"); nd.value = false; return nd; }
+    if (t.value == "null") { advance(p); let nd = node("literal"); nd.value = null; return nd; }
+    if (t.value == "this" or t.value == "self") { advance(p); return node("this"); }
+    if (t.value == "super") { advance(p); return node("super"); }
+    if (t.value == "fn") {
+      advance(p);
+      let rest = fnRest(p);
+      let nd = node("fnexpr"); nd.params = rest[0]; nd.body = rest[1];
+      return nd;
+    }
+    if (t.value == "match") {
+      advance(p);
+      let subject = parseExpr(p);
+      expect(p, "\{");
+      let arms = [];
+      while (not check(p, "\}")) {
+        let pt = peek(p);
+        let pattern = null;
+        if (pt.type == "IDENT" and pt.value == "_") { advance(p); pattern = {pkind: "wild", value: null}; }
+        else if (pt.type == "IDENT") { advance(p); pattern = {pkind: "bind", value: pt.value}; }
+        else {
+          let neg = matchTok(p, "-");
+          let lit = parsePrimary(p);
+          pattern = {pkind: "lit", value: neg ? -lit.value : lit.value};
+        }
+        expect(p, "=>");
+        arms.push([pattern, parseExpr(p)]);
+        matchTok(p, ",");
+        matchTok(p, ";");
+      }
+      expect(p, "\}");
+      let nd = node("match"); nd.subject = subject; nd.arms = arms;
+      return nd;
+    }
+  }
+  if (matchTok(p, "(")) {
+    let expr = parseExpr(p);
+    expect(p, ")");
+    return expr;
+  }
+  if (matchTok(p, "[")) {
+    let items = [];
+    if (not check(p, "]")) {
+      items.push(parseExpr(p));
+      while (matchTok(p, ",")) {
+        if (check(p, "]")) { break; }
+        items.push(parseExpr(p));
+      }
+    }
+    expect(p, "]");
+    let nd = node("list"); nd.items = items;
+    return nd;
+  }
+  if (matchTok(p, "\{")) {
+    let pairs = [];
+    if (not check(p, "\}")) {
+      while (true) {
+        let kt = peek(p);
+        let key = "";
+        if (kt.type == "STRING") {
+          advance(p);
+          for part in kt.value { if (part[0] == "lit") { key += part[1]; } }
+        } else { key = expectIdent(p); }
+        expect(p, ":");
+        pairs.push([key, parseExpr(p)]);
+        if (not matchTok(p, ",")) { break; }
+        if (check(p, "\}")) { break; }
+      }
+    }
+    expect(p, "\}");
+    let nd = node("map"); nd.pairs = pairs;
+    return nd;
+  }
+  throw "parse error line " + str(t.line) + ": unexpected token " + str(t.value);
+}

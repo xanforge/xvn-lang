@@ -1,0 +1,107 @@
+// Xvn lexer, written in Xvn. Bootstrapped by the Python reference implementation.
+let KEYWORDS = ["let","const","fn","return","if","else","while","for","in","class","extends","this","super","try","catch","throw","import","as","true","false","null","and","or","not","break","continue","match","elif","self","except"];
+let MULTI = ["**","==","!=","<=",">=","&&","||","|>","=>","+=","-=","*=","/="];
+let SINGLE = "+-*/%<>=!()\{ \}[],:;.?|";
+
+fn isDigit(c) { return "0123456789".contains(c); }
+fn isAlpha(c) { return "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_".contains(c); }
+fn isAlnum(c) { return isAlpha(c) or isDigit(c); }
+
+fn tokenize(src) {
+  let toks = [];
+  let i = 0;
+  let line = 1;
+  let n = len(src);
+  while (i < n) {
+    let ch = src[i];
+    if (ch == " " or ch == "\t" or ch == "\r") { i += 1; continue; }
+    if (ch == "\n") { line += 1; i += 1; continue; }
+    if (src.slice(i, i + 2) == "//") {
+      while (i < n and src[i] != "\n") { i += 1; }
+      continue;
+    }
+    if (src.slice(i, i + 2) == "/*") {
+      i += 2;
+      while (i < n and src.slice(i, i + 2) != "*/") {
+        if (src[i] == "\n") { line += 1; }
+        i += 1;
+      }
+      i += 2;
+      continue;
+    }
+    if (isDigit(ch)) {
+      let start = i;
+      let isFloat = false;
+      while (i < n and isDigit(src[i])) { i += 1; }
+      if (i < n and src[i] == "." and i + 1 < n and isDigit(src[i + 1])) {
+        isFloat = true; i += 1;
+        while (i < n and isDigit(src[i])) { i += 1; }
+      }
+      let text = src.slice(start, i);
+      toks.push({type: "NUMBER", value: isFloat ? float(text) : int(text), line: line});
+      continue;
+    }
+    if (ch == "\"" or ch == "'") {
+      let quote = ch;
+      i += 1;
+      let parts = [];
+      let buf = "";
+      while (i < n and src[i] != quote) {
+        let c = src[i];
+        if (c == "\\") {
+          let e = src[i + 1];
+          if (e == "n") { buf += "\n"; }
+          else if (e == "t") { buf += "\t"; }
+          else if (e == "r") { buf += "\r"; }
+          else { buf += e; }
+          i += 2;
+          continue;
+        }
+        if (c == "\{" and quote == "\"") {
+          let depth = 1;
+          let j = i + 1;
+          while (j < n and depth > 0) {
+            if (src[j] == "\{") { depth += 1; }
+            if (src[j] == "\}") { depth -= 1; }
+            j += 1;
+          }
+          let inner = src.slice(i + 1, j - 1);
+          if (depth == 0 and not inner.contains("\"") and not inner.contains(":")) {
+            if (buf != "") { parts.push(["lit", buf]); buf = ""; }
+            parts.push(["expr", inner]);
+            i = j;
+            continue;
+          }
+        }
+        buf += c;
+        i += 1;
+      }
+      i += 1;
+      if (buf != "" or len(parts) == 0) { parts.push(["lit", buf]); }
+      toks.push({type: "STRING", value: parts, line: line});
+      continue;
+    }
+    if (isAlpha(ch)) {
+      let start = i;
+      while (i < n and isAlnum(src[i])) { i += 1; }
+      let word = src.slice(start, i);
+      let kind = KEYWORDS.contains(word) ? "KW" : "IDENT";
+      toks.push({type: kind, value: word, line: line});
+      continue;
+    }
+    let two = src.slice(i, i + 2);
+    if (MULTI.contains(two)) {
+      toks.push({type: "SYM", value: two, line: line});
+      i += 2;
+      continue;
+    }
+    if (SINGLE.contains(ch)) {
+      toks.push({type: "SYM", value: ch, line: line});
+      i += 1;
+      continue;
+    }
+    throw "lexer error line " + str(line) + ": unexpected character " + ch;
+  }
+  toks.push({type: "EOF", value: null, line: line});
+  return toks;
+}

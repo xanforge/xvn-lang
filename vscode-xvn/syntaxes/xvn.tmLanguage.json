@@ -1,0 +1,10 @@
+{"$schema":"https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json","name":"Xvn","scopeName":"source.xvn","patterns":[
+{"name":"comment.line.double-slash.xvn","match":"//.*$"},
+{"name":"comment.block.xvn","begin":"/\\*","end":"\\*/"},
+{"name":"string.quoted.double.xvn","begin":"\"","end":"\"","patterns":[{"name":"constant.character.escape.xvn","match":"\\\\."},{"name":"variable.interpolation.xvn","match":"\\{[^}]*\\}"}]},
+{"name":"constant.numeric.xvn","match":"\\b[0-9]+(\\.[0-9]+)?\\b"},
+{"name":"keyword.control.xvn","match":"\\b(if|else|while|for|in|return|break|continue|try|catch|throw|match|import|as)\\b"},
+{"name":"storage.type.xvn","match":"\\b(let|const|fn|class|extends)\\b"},
+{"name":"constant.language.xvn","match":"\\b(true|false|null|this|super)\\b"},
+{"name":"support.function.builtin.xvn","match":"\\b(print|len|type|str|int|float|range|assert|input)\\b"},
+{"name":"entity.name.function.xvn","match":"\\b[A-Za-z_]\\w*(?=\\s*\\()"}]}

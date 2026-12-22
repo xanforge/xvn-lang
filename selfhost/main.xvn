@@ -1,0 +1,13 @@
+// Self-hosted Xvn entry point.
+// Bootstrap:  xvn selfhost/main.xvn <program.xvn>
+// The Python reference implementation runs this file; this file's
+// lexer/parser/interpreter (all written in Xvn) run your program.
+import "interpreter.xvn" as interp;
+
+let args = argv();
+shift_argv();
+if (len(args) < 1) {
+  print("usage: xvn selfhost/main.xvn <program.xvn>");
+} else {
+  interp.runFile(args[0]);
+}

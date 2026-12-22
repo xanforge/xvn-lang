@@ -1,0 +1,380 @@
+// Xvn tree-walking interpreter, written in Xvn.
+import "parser.xvn" as parserMod;
+
+let BUILTINS = {print: print, len: len, type: type, str: str, int: int, float: float,
+  bool: bool, input: input, range: range, assert: assert, abs: abs, min: min, max: max,
+  sum: sum, sorted: sorted, reversed: reversed, enumerate: enumerate, zip: zip,
+  map: map, filter: filter, keys: keys, values: values, json_parse: json_parse,
+  json_stringify: json_stringify, read_file: read_file, write_file: write_file,
+  now: now, sleep: sleep, random_int: random_int, random_float: random_float,
+  http_get: http_get, apply: apply, call_method: call_method, get_member: get_member,
+  argv: argv, shift_argv: shift_argv};
+
+fn truthy(v) { return not (v == null or v == false or v == 0 or v == ""); }
+fn stringify(v) {
+  if (v == null) { return "null"; }
+  if (type(v) == "bool") { return v ? "true" : "false"; }
+  if (type(v) == "list") {
+    let parts = [];
+    for item in v { parts.push(stringify(item)); }
+    return "[" + parts.join(", ") + "]";
+  }
+  if (type(v) == "map" and not v.has("__fn") and not v.has("__class") and not v.has("__inst")) {
+    let parts = [];
+    for k in v.keys() { parts.push(k + ": " + stringify(v[k])); }
+    return "\{" + parts.join(", ") + "\}";
+  }
+  return str(v);
+}
+fn envNew(parent) { return {vars: {}, consts: [], parent: parent}; }
+fn envDefine(env, name, value, isConst) {
+  env.vars[name] = value;
+  if (isConst) { env.consts.push(name); }
+  return value;
+}
+fn envFind(env, name) {
+  let e = env;
+  while (e != null) {
+    if (e.vars.has(name)) { return e; }
+    e = e.parent;
+  }
+  return null;
+}
+fn envGet(env, name) {
+  let e = envFind(env, name);
+  if (e != null) { return e.vars[name]; }
+  if (BUILTINS.has(name)) { return BUILTINS[name]; }
+  throw "undefined variable " + name;
+}
+fn envAssign(env, name, value) {
+  let e = envFind(env, name);
+  if (e == null) { throw "undefined variable " + name; }
+  if (e.consts.contains(name)) { throw "cannot reassign const " + name; }
+  e.vars[name] = value;
+  return value;
+}
+fn makeFn(params, body, env, name) {
+  return {__fn: true, params: params, body: body, env: env, name: name, thisVal: null, klass: null};
+}
+fn findMethod(klass, name) {
+  if (klass.methods.has(name)) { return [klass.methods[name], klass]; }
+  if (klass.superclass != null) { return findMethod(klass.superclass, name); }
+  return [null, null];
+}
+fn isTagged(v, tag) { return type(v) == "map" and v.has(tag); }
+
+fn callValue(callee, args) {
+  if (isTagged(callee, "__class")) {
+    let inst = {__inst: true, klass: callee, fields: {}};
+    let found = findMethod(callee, "init");
+    if (found[0] != null) {
+      let bound = found[0];
+      bound.thisVal = inst;
+      bound.klass = found[1];
+      callValue(bound, args);
+    }
+    return inst;
+  }
+  if (isTagged(callee, "__fn")) {
+    if (len(args) != len(callee.params)) {
+      throw callee.name + " expects " + str(len(callee.params)) + " arguments, got " + str(len(args));
+    }
+    let env = envNew(callee.env);
+    for pair in enumerate(callee.params) { envDefine(env, pair[1], args[pair[0]], false); }
+    if (callee.thisVal != null) {
+      envDefine(env, "this", callee.thisVal, false);
+      if (callee.klass != null and callee.klass.superclass != null) {
+        envDefine(env, "__super__", callee.klass.superclass, false);
+      }
+    }
+    try {
+      return execBlock(callee.body, env);
+    } catch (e) {
+      if (isTagged(e, "__signal") and e.signal == "return") { return e.value; }
+      throw e;
+    }
+  }
+  if (type(callee) == "function") { return apply(callee, args); }
+  throw "value is not callable: " + stringify(callee);
+}
+fn memberValue(obj, name) {
+  if (isTagged(obj, "__inst")) {
+    if (obj.fields.has(name)) { return obj.fields[name]; }
+    let found = findMethod(obj.klass, name);
+    if (found[0] != null) {
+      let bound = found[0];
+      bound.thisVal = obj;
+      bound.klass = found[1];
+      return bound;
+    }
+    throw obj.klass.name + " has no member " + name;
+  }
+  if (type(obj) == "map" and obj.has(name)) { return obj[name]; }
+  return get_member(obj, name);
+}
+fn execBlock(body, env) {
+  let result = null;
+  for stmt in body { result = execNode(stmt, env); }
+  return result;
+}
+fn execNode(nd, env) {
+  let k = nd.kind;
+  if (k == "let") {
+    let value = null;
+    if (nd.value != null) { value = evalNode(nd.value, env); }
+    return envDefine(env, nd.name, value, nd.isConst);
+  }
+  if (k == "fndecl") { return envDefine(env, nd.name, makeFn(nd.params, nd.body, env, nd.name), false); }
+  if (k == "class") {
+    let superclass = null;
+    if (nd.superclass != null) { superclass = envGet(env, nd.superclass); }
+    let methods = {};
+    for m in nd.methods { methods[m.name] = makeFn(m.params, m.body, env, m.name); }
+    let klass = {__class: true, name: nd.name, superclass: superclass, methods: methods};
+    return envDefine(env, nd.name, klass, false);
+  }
+  if (k == "if") {
+    if (truthy(evalNode(nd.cond, env))) { return execBlock(nd.thenBody, envNew(env)); }
+    return execBlock(nd.elseBody, envNew(env));
+  }
+  if (k == "while") {
+    let result = null;
+    while (truthy(evalNode(nd.cond, env))) {
+      try { result = execBlock(nd.body, envNew(env)); }
+      catch (e) {
+        if (isTagged(e, "__signal") and e.signal == "break") { break; }
+        if (isTagged(e, "__signal") and e.signal == "continue") { continue; }
+        throw e;
+      }
+    }
+    return result;
+  }
+  if (k == "for") {
+    let iterable = evalNode(nd.iterable, env);
+    if (type(iterable) == "map" and not isTagged(iterable, "__inst")) { iterable = iterable.keys(); }
+    if (type(iterable) == "number") { iterable = range(iterable); }
+    let result = null;
+    for item in iterable {
+      let child = envNew(env);
+      envDefine(child, nd.varName, item, false);
+      try { result = execBlock(nd.body, child); }
+      catch (e) {
+        if (isTagged(e, "__signal") and e.signal == "break") { break; }
+        if (isTagged(e, "__signal") and e.signal == "continue") { continue; }
+        throw e;
+      }
+    }
+    return result;
+  }
+  if (k == "return") {
+    let value = null;
+    if (nd.value != null) { value = evalNode(nd.value, env); }
+    throw {__signal: true, signal: "return", value: value};
+  }
+  if (k == "break") { throw {__signal: true, signal: "break", value: null}; }
+  if (k == "continue") { throw {__signal: true, signal: "continue", value: null}; }
+  if (k == "try") {
+    try { return execBlock(nd.body, envNew(env)); }
+    catch (e) {
+      if (isTagged(e, "__signal")) { throw e; }
+      let child = envNew(env);
+      envDefine(child, nd.varName, e, false);
+      return execBlock(nd.catchBody, child);
+    }
+  }
+  if (k == "throw") { throw evalNode(nd.value, env); }
+  if (k == "import") {
+    if (nd.path == "math" or nd.path == "json" or nd.path == "time" or nd.path == "random" or nd.path == "fs" or nd.path == "http") {
+      throw "selfhost: builtin module import not supported yet: " + nd.path;
+    }
+    let src = null;
+    try { src = read_file(nd.path); }
+    catch (e) { src = read_file("selfhost/" + nd.path); }
+    let modEnv = envNew(null);
+    execBlock(parserMod.parse(src), modEnv);
+    return envDefine(env, nd.alias, modEnv.vars, false);
+  }
+  if (k == "block") { return execBlock(nd.body, envNew(env)); }
+  if (k == "exprstmt") { return evalNode(nd.expr, env); }
+  throw "unknown statement " + k;
+}
+fn evalBinary(nd, env) {
+  let l = evalNode(nd.left, env);
+  let r = evalNode(nd.right, env);
+  let op = nd.op;
+  if (op == "+") {
+    if (type(l) == "string" or type(r) == "string") { return stringify(l) + stringify(r); }
+    return l + r;
+  }
+  if (op == "-") { return l - r; }
+  if (op == "*") { return l * r; }
+  if (op == "/") {
+    if (r == 0) { throw "division by zero"; }
+    return l / r;
+  }
+  if (op == "%") { return l % r; }
+  if (op == "**") { return l ** r; }
+  if (op == "==") { return l == r; }
+  if (op == "!=") { return l != r; }
+  if (op == "<") { return l < r; }
+  if (op == "<=") { return l <= r; }
+  if (op == ">") { return l > r; }
+  if (op == ">=") { return l >= r; }
+  throw "unknown operator " + op;
+}
+fn evalNode(nd, env) {
+  let k = nd.kind;
+  if (k == "literal") { return nd.value; }
+  if (k == "interp") {
+    let out = "";
+    for part in nd.parts {
+      if (part[0] == "lit") { out += part[1]; }
+      else { out += stringify(evalNode(part[1], env)); }
+    }
+    return out;
+  }
+  if (k == "list") {
+    let items = [];
+    for item in nd.items { items.push(evalNode(item, env)); }
+    return items;
+  }
+  if (k == "map") {
+    let m = {};
+    for pair in nd.pairs { m[pair[0]] = evalNode(pair[1], env); }
+    return m;
+  }
+  if (k == "var") { return envGet(env, nd.name); }
+  if (k == "this") { return envGet(env, "this"); }
+  if (k == "super") { return envGet(env, "__super__"); }
+  if (k == "logical") {
+    let l = evalNode(nd.left, env);
+    if (nd.op == "or") {
+      if (truthy(l)) { return l; }
+      return evalNode(nd.right, env);
+    }
+    if (truthy(l)) { return evalNode(nd.right, env); }
+    return l;
+  }
+  if (k == "ternary") {
+    if (truthy(evalNode(nd.cond, env))) { return evalNode(nd.thenExpr, env); }
+    return evalNode(nd.elseExpr, env);
+  }
+  if (k == "unary") {
+    let v = evalNode(nd.operand, env);
+    if (nd.op == "-") { return -v; }
+    return not truthy(v);
+  }
+  if (k == "binary") { return evalBinary(nd, env); }
+  if (k == "fnexpr") { return makeFn(nd.params, nd.body, env, ""); }
+  if (k == "match") {
+    let subject = evalNode(nd.subject, env);
+    for arm in nd.arms {
+      let pattern = arm[0];
+      if (pattern.pkind == "wild") { return evalNode(arm[1], env); }
+      if (pattern.pkind == "lit" and subject == pattern.value) { return evalNode(arm[1], env); }
+      if (pattern.pkind == "bind") {
+        let child = envNew(env);
+        envDefine(child, pattern.value, subject, false);
+        return evalNode(arm[1], child);
+      }
+    }
+    return null;
+  }
+  if (k == "index") {
+    let obj = evalNode(nd.obj, env);
+    let idx = evalNode(nd.index, env);
+    if (type(obj) == "map") { return obj.get(idx); }
+    return obj[idx];
+  }
+  if (k == "member") {
+    return memberValue(evalNode(nd.obj, env), nd.name);
+  }
+  if (k == "assign") {
+    let value = evalNode(nd.value, env);
+    if (nd.op != "=") {
+      let cur = evalNode(nd.target, env);
+      let fake = {kind: "binary", op: nd.op.slice(0, 1),
+        left: {kind: "literal", value: cur}, right: {kind: "literal", value: value}};
+      value = evalBinary(fake, env);
+    }
+    let t = nd.target;
+    if (t.kind == "var") { return envAssign(env, t.name, value); }
+    if (t.kind == "member") {
+      let obj = evalNode(t.obj, env);
+      if (isTagged(obj, "__inst")) { obj.fields[t.name] = value; return value; }
+      obj[t.name] = value;
+      return value;
+    }
+    if (t.kind == "index") {
+      let obj = evalNode(t.obj, env);
+      obj[evalNode(t.index, env)] = value;
+      return value;
+    }
+    throw "invalid assignment target";
+  }
+  if (k == "call") {
+    let args = [];
+    for a in nd.args { args.push(evalNode(a, env)); }
+    if (nd.callee.kind == "member") {
+      if (nd.callee.obj.kind == "super") {
+        let thisVal = envGet(env, "this");
+        let sup = envGet(env, "__super__");
+        let found = findMethod(sup, nd.callee.name);
+        if (found[0] == null) { throw "superclass has no method " + nd.callee.name; }
+        let bound = found[0];
+        bound.thisVal = thisVal;
+        bound.klass = found[1];
+        return callValue(bound, args);
+      }
+      let obj = evalNode(nd.callee.obj, env);
+      if (isTagged(obj, "__inst")) { return callValue(memberValue(obj, nd.callee.name), args); }
+      if (type(obj) == "map" and obj.has(nd.callee.name)) { return callValue(obj[nd.callee.name], args); }
+      if (type(obj) == "list" and nd.callee.name == "map") {
+        let out = [];
+        for item in obj { out.push(callValue(args[0], [item])); }
+        return out;
+      }
+      if (type(obj) == "list" and nd.callee.name == "filter") {
+        let out = [];
+        for item in obj { if (truthy(callValue(args[0], [item]))) { out.push(item); } }
+        return out;
+      }
+      if (type(obj) == "list" and nd.callee.name == "each") {
+        for item in obj { callValue(args[0], [item]); }
+        return null;
+      }
+      if (type(obj) == "list" and nd.callee.name == "reduce") {
+        let acc = len(args) > 1 ? args[1] : obj[0];
+        let start = len(args) > 1 ? 0 : 1;
+        for pair in enumerate(obj) {
+          if (pair[0] >= start) { acc = callValue(args[0], [acc, pair[1]]); }
+        }
+        return acc;
+      }
+      return call_method(obj, nd.callee.name, args);
+    }
+    if (nd.callee.kind == "var" and nd.callee.name == "apply" and envFind(env, "apply") == null) {
+      return callValue(args[0], args[1]);
+    }
+    if (nd.callee.kind == "var" and nd.callee.name == "map" and envFind(env, "map") == null) {
+      let out = [];
+      for item in args[1] { out.push(callValue(args[0], [item])); }
+      return out;
+    }
+    if (nd.callee.kind == "var" and nd.callee.name == "filter" and envFind(env, "filter") == null) {
+      let out = [];
+      for item in args[1] { if (truthy(callValue(args[0], [item]))) { out.push(item); } }
+      return out;
+    }
+    return callValue(evalNode(nd.callee, env), args);
+  }
+  throw "unknown expression " + k;
+}
+fn runSource(src) {
+  let env = envNew(null);
+  execBlock(parserMod.parse("class Error \{ init(message) \{ this.message = message; \} \}"), env);
+  return execBlock(parserMod.parse(src), env);
+}
+fn runFile(path) {
+  return runSource(read_file(path));
+}

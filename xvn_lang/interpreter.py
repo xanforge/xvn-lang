@@ -1,0 +1,318 @@
+import os, sys
+from .errors import XvnError, ReturnSignal, BreakSignal, ContinueSignal, ThrowSignal
+from . import ast_nodes as A
+from .parser import parse
+
+def truthy(v): return not (v is None or v is False or v == 0 or v == "")
+def stringify(v):
+    if v is None: return "null"
+    if v is True: return "true"
+    if v is False: return "false"
+    if isinstance(v, float) and v.is_integer(): return str(int(v))
+    if isinstance(v, list): return "[" + ", ".join(stringify(x) for x in v) + "]"
+    if isinstance(v, dict): return "{" + ", ".join(f"{k}: {stringify(x)}" for k,x in v.items()) + "}"
+    return str(v)
+def type_name(v):
+    if v is None: return "null"
+    if isinstance(v, bool): return "bool"
+    if isinstance(v, (int,float)): return "number"
+    if isinstance(v, str): return "string"
+    if isinstance(v, list): return "list"
+    if isinstance(v, dict): return "map"
+    if isinstance(v, XvnClass): return "class"
+    if isinstance(v, XvnInstance): return v.klass.name
+    if callable(v) or isinstance(v, XvnFunction): return "function"
+    return type(v).__name__
+
+class Environment:
+    def __init__(self, parent=None):
+        self.vars = {}; self.consts = set(); self.parent = parent
+    def define(self, name, value, const=False):
+        self.vars[name] = value
+        if const: self.consts.add(name)
+        return value
+    def lookup_env(self, name):
+        env = self
+        while env:
+            if name in env.vars: return env
+            env = env.parent
+        return None
+    def get(self, name, node, interp):
+        env = self.lookup_env(name)
+        if env is None: interp.error(f"undefined variable '{name}'", node)
+        return env.vars[name]
+    def assign(self, name, value, node, interp):
+        env = self.lookup_env(name)
+        if env is None: interp.error(f"undefined variable '{name}' (use let to declare)", node)
+        if name in env.consts: interp.error(f"cannot reassign const '{name}'", node)
+        env.vars[name] = value; return value
+
+class XvnFunction:
+    def __init__(self, params, body, closure, name="", this=None, klass=None):
+        self.params, self.body, self.closure, self.name = params, body, closure, name
+        self.this, self.klass = this, klass
+    def bind(self, this, klass): return XvnFunction(self.params, self.body, self.closure, self.name, this, klass)
+    def __repr__(self): return f"<fn {self.name or 'anonymous'}>"
+
+class XvnClass:
+    def __init__(self, name, superclass, methods):
+        self.name, self.superclass, self.methods = name, superclass, methods
+    def find_method(self, name):
+        if name in self.methods: return self.methods[name], self
+        if self.superclass: return self.superclass.find_method(name)
+        return None, None
+    def __repr__(self): return f"<class {self.name}>"
+
+class XvnInstance:
+    def __init__(self, klass): self.klass = klass; self.fields = {}
+    def __repr__(self):
+        m, _ = self.klass.find_method("toString")
+        return f"<{self.klass.name} {self.fields}>"
+
+class Namespace:
+    def __init__(self, name, values): self.name, self.values = name, values
+    def __repr__(self): return f"<module {self.name}>"
+
+class Interpreter:
+    def __init__(self, source="", filename="<xvn>", output=None, base_dir=None):
+        self.source, self.filename = source, filename
+        self.output = output if output is not None else []
+        self.base_dir = base_dir or os.getcwd()
+        self.globals = Environment()
+        from .stdlib import install_builtins
+        install_builtins(self)
+        decl = parse("class Error { init(message) { this.message = message; } toString() { return this.message; } }").body[0]
+        methods = {m.name: XvnFunction(m.params, m.body, self.globals, m.name) for m in decl.methods}
+        self.globals.define("Error", XvnClass("Error", None, methods))
+    def error(self, msg, node=None):
+        raise XvnError(msg, getattr(node,"line",1), getattr(node,"col",1), self.source, self.filename)
+    def run(self, program, env=None):
+        env = env or self.globals; result = None
+        for stmt in program.body: result = self.exec(stmt, env)
+        return result
+    def run_source(self, source, filename="<xvn>"):
+        old_s, old_f = self.source, self.filename
+        self.source, self.filename = source, filename
+        try: return self.run(parse(source, filename))
+        finally: self.source, self.filename = old_s, old_f
+    def exec_block(self, body, env):
+        result = None
+        for stmt in body: result = self.exec(stmt, env)
+        return result
+    def exec(self, node, env):
+        m = getattr(self, "exec_" + type(node).__name__, None)
+        if m: return m(node, env)
+        return self.eval(node, env)
+    # statements
+    def exec_Let(self, n, env):
+        return env.define(n.name, self.eval(n.value, env) if n.value is not None else None, n.const)
+    def exec_FnDecl(self, n, env):
+        return env.define(n.name, XvnFunction(n.params, n.body, env, n.name))
+    def exec_ClassDecl(self, n, env):
+        superclass = None
+        if n.superclass:
+            superclass = env.get(n.superclass, n, self)
+            if not isinstance(superclass, XvnClass): self.error(f"'{n.superclass}' is not a class", n)
+        methods = {m.name: XvnFunction(m.params, m.body, env, m.name) for m in n.methods}
+        return env.define(n.name, XvnClass(n.name, superclass, methods))
+    def exec_If(self, n, env):
+        if truthy(self.eval(n.cond, env)): return self.exec_block(n.then, Environment(env))
+        return self.exec_block(n.otherwise, Environment(env))
+    def exec_While(self, n, env):
+        result = None
+        while truthy(self.eval(n.cond, env)):
+            try: result = self.exec_block(n.body, Environment(env))
+            except BreakSignal: break
+            except ContinueSignal: continue
+        return result
+    def exec_ForIn(self, n, env):
+        iterable = self.eval(n.iterable, env)
+        if isinstance(iterable, dict): iterable = list(iterable.keys())
+        if isinstance(iterable, (int,float)): iterable = range(int(iterable))
+        if not hasattr(iterable, "__iter__"): self.error(f"cannot iterate over {type_name(iterable)}", n)
+        result = None
+        for item in iterable:
+            child = Environment(env); child.define(n.var, item)
+            try: result = self.exec_block(n.body, child)
+            except BreakSignal: break
+            except ContinueSignal: continue
+        return result
+    def exec_Return(self, n, env):
+        raise ReturnSignal(self.eval(n.value, env) if n.value is not None else None)
+    def exec_Break(self, n, env): raise BreakSignal()
+    def exec_Continue(self, n, env): raise ContinueSignal()
+    def exec_Try(self, n, env):
+        try: return self.exec_block(n.body, Environment(env))
+        except ThrowSignal as e:
+            child = Environment(env); child.define(n.catch_var, e.value)
+            return self.exec_block(n.catch_body, child)
+        except XvnError as e:
+            child = Environment(env); child.define(n.catch_var, e.message)
+            return self.exec_block(n.catch_body, child)
+    def exec_Throw(self, n, env):
+        raise ThrowSignal(self.eval(n.value, env), n.line, n.col)
+    def exec_Import(self, n, env):
+        from .stdlib import builtin_module
+        mod = builtin_module(n.path, self)
+        if mod is not None: return env.define(n.alias, mod)
+        path = n.path if n.path.endswith(".xvn") else n.path + ".xvn"
+        full = path if os.path.isabs(path) else os.path.join(self.base_dir, path)
+        if not os.path.exists(full): self.error(f"module not found: {n.path}", n)
+        with open(full, encoding="utf-8") as f: src = f.read()
+        sub = Interpreter(src, full, self.output, os.path.dirname(full))
+        sub.run(parse(src, full))
+        values = {k:v for k,v in sub.globals.vars.items()}
+        return env.define(n.alias, Namespace(n.alias, values))
+    def exec_ExprStmt(self, n, env): return self.eval(n.expr, env)
+    def exec_Block(self, n, env): return self.exec_block(n.body, Environment(env))
+    # expressions
+    def eval(self, node, env):
+        m = getattr(self, "eval_" + type(node).__name__, None)
+        if not m: self.error(f"cannot evaluate {type(node).__name__}", node)
+        return m(node, env)
+    def eval_Literal(self, n, env): return n.value
+    def eval_Interpolated(self, n, env):
+        return "".join(p if isinstance(p,str) else stringify(self.eval(p, env)) for p in n.parts)
+    def eval_ListLit(self, n, env): return [self.eval(i, env) for i in n.items]
+    def eval_MapLit(self, n, env): return {k: self.eval(v, env) for k,v in n.pairs}
+    def eval_Var(self, n, env): return env.get(n.name, n, self)
+    def eval_This(self, n, env):
+        e = env.lookup_env("this")
+        if e is None: self.error("'this' used outside a method", n)
+        return e.vars["this"]
+    def eval_Super(self, n, env):
+        e = env.lookup_env("__super__")
+        if e is None: self.error("'super' used outside a subclass method", n)
+        return e.vars["__super__"]
+    def eval_Logical(self, n, env):
+        left = self.eval(n.left, env)
+        if n.op == "or": return left if truthy(left) else self.eval(n.right, env)
+        return self.eval(n.right, env) if truthy(left) else left
+    def eval_Ternary(self, n, env):
+        return self.eval(n.then if truthy(self.eval(n.cond, env)) else n.otherwise, env)
+    def eval_Unary(self, n, env):
+        v = self.eval(n.operand, env)
+        if n.op == "-":
+            if not isinstance(v,(int,float)) or isinstance(v,bool): self.error("cannot negate non-number", n)
+            return -v
+        return not truthy(v)
+    def eval_Binary(self, n, env):
+        l, r = self.eval(n.left, env), self.eval(n.right, env); op = n.op
+        try:
+            if op == "+":
+                if isinstance(l,str) or isinstance(r,str): return stringify(l) + stringify(r)
+                return l + r
+            if op == "-": return l - r
+            if op == "*":
+                if isinstance(l,str) and isinstance(r,int): return l * r
+                return l * r
+            if op == "/":
+                if r == 0: self.error("division by zero", n)
+                q = l / r
+                return int(q) if isinstance(l,int) and isinstance(r,int) and q.is_integer() else q
+            if op == "%":
+                if r == 0: self.error("modulo by zero", n)
+                return l % r
+            if op == "**": return l ** r
+            if op == "==": return l == r
+            if op == "!=": return l != r
+            if op == "<": return l < r
+            if op == "<=": return l <= r
+            if op == ">": return l > r
+            if op == ">=": return l >= r
+        except XvnError: raise
+        except Exception as e: self.error(f"invalid operation {type_name(l)} {op} {type_name(r)}: {e}", n)
+        self.error(f"unknown operator {op}", n)
+    def eval_Assign(self, n, env):
+        value = self.eval(n.value, env)
+        if n.op != "=":
+            cur = self.eval(n.target, env)
+            value = self.eval_Binary(A.Binary(op=n.op[0], left=A.Literal(value=cur), right=A.Literal(value=value), line=n.line, col=n.col), env)
+        t = n.target
+        if isinstance(t, A.Var): return env.assign(t.name, value, n, self)
+        if isinstance(t, A.Member):
+            obj = self.eval(t.obj, env)
+            if isinstance(obj, XvnInstance): obj.fields[t.name] = value; return value
+            if isinstance(obj, dict): obj[t.name] = value; return value
+            self.error(f"cannot set member on {type_name(obj)}", n)
+        if isinstance(t, A.Index):
+            obj = self.eval(t.obj, env); idx = self.eval(t.index, env)
+            try: obj[idx] = value
+            except Exception as e: self.error(f"cannot assign index: {e}", n)
+            return value
+        self.error("invalid assignment target", n)
+    def eval_Index(self, n, env):
+        obj = self.eval(n.obj, env); idx = self.eval(n.index, env)
+        try:
+            if isinstance(obj, dict): return obj.get(idx)
+            return obj[idx]
+        except Exception: self.error(f"index {stringify(idx)} out of range / invalid", n)
+    def eval_Member(self, n, env):
+        obj = self.eval(n.obj, env)
+        return self.get_member(obj, n.name, n)
+    def get_member(self, obj, name, node):
+        from .stdlib import method_for
+        if isinstance(obj, XvnInstance):
+            if name in obj.fields: return obj.fields[name]
+            m, klass = obj.klass.find_method(name)
+            if m: return m.bind(obj, klass)
+            self.error(f"{obj.klass.name} has no member '{name}'", node)
+        if isinstance(obj, Namespace):
+            if name in obj.values: return obj.values[name]
+            self.error(f"module '{obj.name}' has no member '{name}'", node)
+        if isinstance(obj, dict):
+            if name in obj: return obj[name]
+            meth = method_for(obj, name, self)
+            if meth: return meth
+            return None
+        meth = method_for(obj, name, self)
+        if meth: return meth
+        if isinstance(obj, str) and name == "length": return len(obj)
+        if isinstance(obj, list) and name == "length": return len(obj)
+        self.error(f"{type_name(obj)} has no member '{name}'", node)
+    def eval_FnExpr(self, n, env): return XvnFunction(n.params, n.body, env, n.name)
+    def eval_Match(self, n, env):
+        subject = self.eval(n.subject, env)
+        for pattern, expr in n.arms:
+            if pattern.kind == "wild": return self.eval(expr, env)
+            if pattern.kind == "lit" and subject == pattern.value: return self.eval(expr, env)
+            if pattern.kind == "bind":
+                child = Environment(env); child.define(pattern.value, subject)
+                return self.eval(expr, child)
+        return None
+    def eval_Call(self, n, env):
+        # super.method(...) handling
+        if isinstance(n.callee, A.Member) and isinstance(n.callee.obj, A.Super):
+            this = self.eval_This(n, env)
+            sup = self.eval_Super(n, env)  # XvnClass
+            m, klass = sup.find_method(n.callee.name)
+            if not m: self.error(f"superclass has no method '{n.callee.name}'", n)
+            args = [self.eval(a, env) for a in n.args]
+            return self.call(m.bind(this, klass), args, n)
+        callee = self.eval(n.callee, env)
+        args = [self.eval(a, env) for a in n.args]
+        return self.call(callee, args, n)
+    def call(self, callee, args, node=None):
+        if isinstance(callee, XvnClass):
+            inst = XvnInstance(callee)
+            m, klass = callee.find_method("init")
+            if m: self.call(m.bind(inst, klass), args, node)
+            elif args: self.error(f"{callee.name} takes no constructor arguments", node)
+            return inst
+        if isinstance(callee, XvnFunction):
+            if len(args) != len(callee.params):
+                self.error(f"{callee.name or 'function'} expects {len(callee.params)} arguments, got {len(args)}", node)
+            env = Environment(callee.closure)
+            for p, a in zip(callee.params, args): env.define(p, a)
+            if callee.this is not None:
+                env.define("this", callee.this)
+                if callee.klass and callee.klass.superclass:
+                    env.define("__super__", callee.klass.superclass)
+            try: return self.exec_block(callee.body, env)
+            except ReturnSignal as r: return r.value
+        if callable(callee):
+            try: return callee(*args)
+            except XvnError: raise
+            except ThrowSignal: raise
+            except Exception as e: self.error(str(e), node)
+        self.error(f"{type_name(callee)} is not callable", node)

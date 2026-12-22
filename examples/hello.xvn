@@ -1,0 +1,4 @@
+// Hello from Xvn
+let name = "Blxkhearted Xvn";
+print("Witness is the voice — hello, {name}!");
+for i in range(1, 4) { print("count {i}"); }

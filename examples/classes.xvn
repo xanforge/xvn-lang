@@ -1,0 +1,15 @@
+class Animal {
+  init(name) { this.name = name; }
+  speak() { return this.name + " makes a sound"; }
+}
+class Dog extends Animal {
+  speak() { return super.speak() + " — woof"; }
+}
+let rex = Dog("Rex");
+print(rex.speak());
+let counter = fn(start) {
+  let n = start;
+  return fn() { n += 1; return n; };
+};
+let next = counter(10);
+print(next()); print(next());

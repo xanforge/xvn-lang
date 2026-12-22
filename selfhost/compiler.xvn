@@ -1,0 +1,129 @@
+// Stage 2: Xvn bytecode compiler written in Xvn (subset).
+// Emits symbolic stack-VM bytecode lines for: let/const, fn, if/else,
+// while, for-in, return, calls, binary/unary, lists, ternary, print.
+import "parser.xvn" as parserMod;
+
+fn compileSource(src) {
+  let out = [];
+  let scopes = [{}];
+  let nextSlot = [0];
+  fn declare(name) {
+    let slot = nextSlot[0];
+    nextSlot[0] += 1;
+    scopes[len(scopes) - 1][name] = slot;
+    return slot;
+  }
+  fn resolve(name) {
+    let i = len(scopes) - 1;
+    while (i >= 0) {
+      if (scopes[i].has(name)) { return scopes[i][name]; }
+      i -= 1;
+    }
+    return -1;
+  }
+  fn emit(line) { out.push(line); }
+  fn compileExpr(nd) {
+    let k = nd.kind;
+    if (k == "literal") { emit("LOAD_CONST " + str(nd.value)); return; }
+    if (k == "var") {
+      let slot = resolve(nd.name);
+      if (slot >= 0) { emit("LOAD_LOCAL " + str(slot) + " ; " + nd.name); }
+      else { emit("LOAD_GLOBAL " + nd.name); }
+      return;
+    }
+    if (k == "binary") { compileExpr(nd.left); compileExpr(nd.right); emit("BINARY " + nd.op); return; }
+    if (k == "logical") { compileExpr(nd.left); compileExpr(nd.right); emit("LOGICAL " + nd.op); return; }
+    if (k == "unary") { compileExpr(nd.operand); emit("UNARY " + nd.op); return; }
+    if (k == "ternary") {
+      compileExpr(nd.cond); emit("JUMP_IF_FALSE else");
+      compileExpr(nd.thenExpr); emit("JUMP end"); emit("else:");
+      compileExpr(nd.elseExpr); emit("end:");
+      return;
+    }
+    if (k == "list") {
+      for item in nd.items { compileExpr(item); }
+      emit("BUILD_LIST " + str(len(nd.items)));
+      return;
+    }
+    if (k == "index") { compileExpr(nd.obj); compileExpr(nd.index); emit("INDEX"); return; }
+    if (k == "member") { compileExpr(nd.obj); emit("MEMBER " + nd.name); return; }
+    if (k == "call") {
+      compileExpr(nd.callee);
+      for a in nd.args { compileExpr(a); }
+      emit("CALL " + str(len(nd.args)));
+      return;
+    }
+    if (k == "assign") {
+      compileExpr(nd.value);
+      emit("DUP");
+      if (nd.target.kind == "var") {
+        let slot = resolve(nd.target.name);
+        if (slot >= 0) { emit("STORE_LOCAL " + str(slot)); }
+        else { emit("STORE_GLOBAL " + nd.target.name); }
+      }
+      return;
+    }
+    throw "selfhost compiler subset: " + k + " not supported";
+  }
+  fn compileBlock(body) {
+    scopes.push({});
+    for stmt in body { compileStmt(stmt); }
+    scopes.pop();
+  }
+  fn compileStmt(nd) {
+    let k = nd.kind;
+    if (k == "let") {
+      let slot = declare(nd.name);
+      if (nd.value != null) { compileExpr(nd.value); }
+      else { emit("LOAD_CONST null"); }
+      emit("STORE_LOCAL " + str(slot) + " ; " + nd.name);
+      return;
+    }
+    if (k == "fndecl") {
+      let slot = declare(nd.name);
+      emit("MAKE_FUNCTION " + nd.name);
+      scopes.push({});
+      for param in nd.params { declare(param); }
+      for stmt in nd.body { compileStmt(stmt); }
+      scopes.pop();
+      emit("END_FUNCTION " + nd.name);
+      emit("STORE_LOCAL " + str(slot) + " ; " + nd.name);
+      return;
+    }
+    if (k == "exprstmt") { compileExpr(nd.expr); emit("POP"); return; }
+    if (k == "return") {
+      if (nd.value != null) { compileExpr(nd.value); }
+      else { emit("LOAD_CONST null"); }
+      emit("RETURN");
+      return;
+    }
+    if (k == "if") {
+      compileExpr(nd.cond); emit("JUMP_IF_FALSE else");
+      compileBlock(nd.thenBody); emit("JUMP end"); emit("else:");
+      compileBlock(nd.elseBody); emit("end:");
+      return;
+    }
+    if (k == "while") {
+      emit("loop:");
+      compileExpr(nd.cond); emit("JUMP_IF_FALSE end");
+      compileBlock(nd.body);
+      emit("JUMP loop"); emit("end:");
+      return;
+    }
+    if (k == "for") {
+      compileExpr(nd.iterable); emit("TO_LIST");
+      scopes.push({});
+      let slot = declare(nd.varName);
+      emit("FOR_EACH " + str(slot) + " ; " + nd.varName);
+      for stmt in nd.body { compileStmt(stmt); }
+      scopes.pop();
+      emit("END_FOR");
+      return;
+    }
+    throw "selfhost compiler subset: " + k + " not supported";
+  }
+  for stmt in parserMod.parse(src) { compileStmt(stmt); }
+  emit("LOAD_CONST null");
+  emit("RETURN");
+  return out;
+}

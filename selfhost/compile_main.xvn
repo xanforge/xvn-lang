@@ -1,0 +1,6 @@
+// Usage: xvn selfhost/compile_main.xvn <program.xvn>  -> bytecode listing
+import "compiler.xvn" as compiler;
+let args = argv();
+shift_argv();
+let lines = compiler.compileSource(read_file(args[0]));
+for line in lines { print(line); }

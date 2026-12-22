@@ -1,0 +1,12 @@
+// SEV risk calculator: position size + RR check (min 1:8 rule)
+fn sev(entry, sl, tp, riskUsd) {
+  let risk = entry - sl;
+  let reward = tp - entry;
+  let rr = reward / risk;
+  let size = riskUsd / risk;
+  print("RR 1:{rr}  size {size}");
+  print(rr >= 8 ? "TAKE — meets 1:8 minimum" : "SKIP — below 1:8 minimum");
+  return rr;
+}
+sev(0.5368, 0.53642, 0.53871, 10);
+sev(100, 99, 112, 50);

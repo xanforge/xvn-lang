@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+[project]
+name = "xvn-lang"
+version = "1.0.0"
+description = "Xvn — a programming language by Blxkhearted Xvn"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Blxkhearted Xvn"}]
+[project.scripts]
+xvn = "xvn_lang.cli:main"
+[tool.setuptools]
+packages = ["xvn_lang"]

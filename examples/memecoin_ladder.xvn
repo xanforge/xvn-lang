@@ -1,0 +1,14 @@
+// Memecoin sell ladder: 50%@2x 20%@5x 15%@10x 10%@25x 5% moonbag, -50% stop
+fn ladder(entryMcap, peakMcap, stake) {
+  let x = peakMcap / entryMcap;
+  let tiers = [[2, 0.50], [5, 0.20], [10, 0.15], [25, 0.10]];
+  let banked = 0;
+  for tier in tiers {
+    if (x >= tier[0]) { banked += stake * tier[1] * tier[0]; }
+  }
+  let moonbag = stake * 0.05 * x;
+  print("peak {x}x  banked \${banked}  moonbag \${moonbag}  total \${banked + moonbag}");
+  return banked + moonbag;
+}
+ladder(10000, 311000, 10);   // BEANIE-style 31.1x
+ladder(34900, 564000, 10);
