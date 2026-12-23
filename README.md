@@ -7,6 +7,10 @@ tools, bytecode VM, C transpiler, self-hosted interpreter, package manager.
 Built for scripts, automation, trading tools, security work and learning how
 languages work under the hood.
 
+> **Try it in your browser — no install:** [Xvn Studio](https://xvn-studio.vercel.app)
+> Write and run Xvn on phone or desktop; code auto-formats as you type.
+> Full language (net/crypto/sqlite/thread/pentest stdlib) runs from this repo.
+
 ```xvn
 fn fib(n) {
   if (n < 2) { return n; }
