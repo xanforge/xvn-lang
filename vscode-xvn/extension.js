@@ -1,18 +1,38 @@
 'use strict';
 const vscode = require('vscode');
+const path = require('path');
+const { spawn } = require('child_process');
 const { formatXvn } = require('./format');
+const { buildRunSpec } = require('./runner');
 
 const BUILTINS = ['print', 'len', 'type', 'str', 'int', 'float', 'bool', 'bytes', 'input', 'range', 'assert', 'abs', 'min', 'max', 'sum', 'sorted', 'reversed', 'enumerate', 'zip', 'map', 'filter', 'keys', 'values', 'json_parse', 'json_stringify', 'read_file', 'write_file', 'now', 'sleep', 'random_int', 'random_float', 'http_get'];
 const MODULES = ['math', 'json', 'time', 'random', 'fs', 'http', 'string', 'net', 'dns', 'crypto', 'bytes', 'struct', 'regex', 'csv', 'sqlite', 'os', 'sys', 'thread', 'pentest'];
 const KEYWORDS = ['let', 'const', 'fn', 'class', 'extends', 'init', 'if', 'elif', 'else', 'while', 'for', 'in', 'break', 'continue', 'return', 'match', 'try', 'catch', 'throw', 'import', 'as', 'and', 'or', 'not', 'true', 'false', 'null', 'this', 'super'];
 
 let terminal;
-function getTerminal() {
-  if (!terminal || terminal.exitStatus) terminal = vscode.window.createTerminal('Xvn');
+let output;
+let extensionPath = __dirname;
+function getTerminal(env) {
+  if (!terminal || terminal.exitStatus) {
+    terminal = vscode.window.createTerminal({ name: 'Xvn', env: env || {} });
+  }
   return terminal;
 }
+function getOutput() {
+  if (!output) output = vscode.window.createOutputChannel('Xvn');
+  return output;
+}
 function cfg() { return vscode.workspace.getConfiguration('xvn'); }
-function shellQuote(p) { return "'" + String(p).replace(/'/g, "'\\''") + "'"; }
+function runSpec(mode, file) {
+  return buildRunSpec(mode, {
+    extensionPath,
+    file,
+    pythonPath: cfg().get('pythonPath', 'python3'),
+    useBundledInterpreter: cfg().get('useBundledInterpreter', true),
+    interpreterPath: cfg().get('interpreterPath', ''),
+    command: cfg().get('command', 'xvn'),
+  });
+}
 
 async function runFile(mode) {
   const editor = vscode.window.activeTextEditor;
@@ -22,18 +42,29 @@ async function runFile(mode) {
   }
   await editor.document.save();
   const file = editor.document.fileName;
-  const cmd = cfg().get('command', 'xvn');
-  const sub = mode === 'run' ? '' : mode + ' ';
-  const primary = `${cmd} ${sub}${shellQuote(file)}`;
-  const term = getTerminal();
-  term.show(true);
-  if (cfg().get('fallbackToPython', true)) {
-    const py = cfg().get('pythonPath', 'python3');
-    // Try xvn CLI; if missing (127), fall back to python -m xvn_lang.
-    term.sendText(`${primary} || ${py} -m xvn_lang ${sub}${shellQuote(file)}`);
-  } else {
-    term.sendText(primary);
-  }
+  const spec = runSpec(mode, file);
+  const out = getOutput();
+  out.show(true);
+  out.appendLine(`\u2014 \u25b6 ${path.basename(file)} (${mode}) \u2014`);
+  const child = spawn(spec.command, spec.args, {
+    cwd: path.dirname(file),
+    env: { ...process.env, ...spec.env },
+  });
+  child.stdout.on('data', d => out.append(d.toString()));
+  child.stderr.on('data', d => out.append(d.toString()));
+  child.on('error', err => {
+    if (err.code === 'ENOENT') {
+      out.appendLine(`Error: could not find "${spec.command}". Xvn needs Python 3.9+ installed.`);
+      out.appendLine('Install Python, or set "xvn.pythonPath" in Settings to your Python executable.');
+      vscode.window.showErrorMessage(
+        `Xvn: Python not found ("${spec.command}"). Install Python 3.9+ or set xvn.pythonPath.`);
+    } else {
+      out.appendLine('Error: ' + err.message);
+    }
+  });
+  child.on('close', code => {
+    if (code) out.appendLine(`\u2014 exited with code ${code} \u2014`);
+  });
 }
 
 function fullRange(doc) {
@@ -47,6 +78,7 @@ function formatEdits(doc) {
 }
 
 function activate(context) {
+  extensionPath = context.extensionPath || __dirname;
   context.subscriptions.push(
     vscode.commands.registerCommand('xvn.run', () => runFile('run')),
     vscode.commands.registerCommand('xvn.runVM', () => runFile('vm')),
@@ -59,11 +91,10 @@ function activate(context) {
       if (edits.length) await editor.edit(b => b.replace(edits[0].range, edits[0].newText));
     }),
     vscode.commands.registerCommand('xvn.repl', () => {
-      const term = getTerminal(); term.show(true);
-      const cmd = cfg().get('command', 'xvn');
-      term.sendText(cfg().get('fallbackToPython', true)
-        ? `${cmd} repl || ${cfg().get('pythonPath', 'python3')} -m xvn_lang repl`
-        : `${cmd} repl`);
+      const spec = runSpec('repl');
+      const term = getTerminal(spec.env); term.show(true);
+      const quote = a => "'" + String(a).replace(/'/g, "'\\''") + "'";
+      term.sendText([spec.command, ...spec.args].map(quote).join(' '));
     }),
     vscode.commands.registerCommand('xvn.newFile', async () => {
       const doc = await vscode.workspace.openTextDocument({

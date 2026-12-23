@@ -23,24 +23,43 @@ companion to [Xvn Studio web](https://xvn-studio.vercel.app/) and the
 
 ## Run requirements
 
-Running uses the `xvn` CLI from
-[xvn-lang](https://github.com/xanforge/xvn-lang):
+> **Requires Python 3.9+ installed.** That is the only requirement.
 
-```bash
-git clone https://github.com/xanforge/xvn-lang
-cd xvn-lang && pip install .   # provides the `xvn` command
+The Xvn interpreter is **bundled inside this extension**
+(`interpreter/xvn_lang`), so installing the extension is all you need —
+no separate repo download, no `pip install`, no `xvn` CLI on PATH.
+Run spawns your Python with the bundled interpreter and streams
+`print()` output and errors to the **Xvn** output panel.
+
+```xvn
+print("Blxkhearted Xvn");
+let age = 24;
+print(age + 1);
+if (age >= 18) {
+  print("adult");
+} else {
+  print("minor");
+}
 ```
 
-If `xvn` is not on PATH, the extension falls back to
-`python3 -m xvn_lang` (works when xvn-lang is in your workspace).
-Settings: `xvn.command`, `xvn.pythonPath`, `xvn.fallbackToPython`,
-`xvn.autoFormat`, `xvn.formatOnSave`, `xvn.indentSize`.
+If Python is not found, Run tells you so. Point the extension at your
+Python in Settings:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `xvn.pythonPath` | `python3` | Python 3.9+ executable (`python` on Windows, or a full path) |
+| `xvn.useBundledInterpreter` | `true` | Use the interpreter bundled in this extension |
+| `xvn.interpreterPath` | *(empty)* | Override: directory containing your own `xvn_lang` package |
+| `xvn.autoFormat` / `xvn.formatOnSave` / `xvn.indentSize` | `true` / `true` / `2` | Formatting |
+
+Try Xvn with no install at all in the browser:
+[Xvn Studio web](https://xvn-studio.vercel.app/).
 
 ## Install
 
 From the `.vsix` file: VS Code → Extensions → `...` menu →
-**Install from VSIX...** → pick `xvn-studio-1.0.0.vsix`.
-Or from a terminal: `code --install-extension xvn-studio-1.0.0.vsix`.
+**Install from VSIX...** → pick `xvn-studio-1.1.0.vsix`.
+Or from a terminal: `code --install-extension xvn-studio-1.1.0.vsix`.
 
 Marketplace publishing needs a publisher account; the vsix installs
 directly without one.
@@ -48,8 +67,9 @@ directly without one.
 ## Develop
 
 ```bash
-npm test          # formatter tests
-npm run package   # build xvn-studio-1.0.0.vsix
+npm test                 # formatter + bundled-runner tests (actually runs hello.xvn)
+npm run sync-interpreter # refresh interpreter/ from a sibling xvn-lang checkout
+npm run package          # build xvn-studio-1.1.0.vsix
 ```
 
 Press `F5` in VS Code to launch an Extension Development Host.

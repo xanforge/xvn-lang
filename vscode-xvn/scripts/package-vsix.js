@@ -10,14 +10,27 @@ const stage = path.join(root, '.vsix-stage');
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, 'extension'), { recursive: true });
 
-const include = ['package.json', 'extension.js', 'format.js', 'language-configuration.json',
+const include = ['package.json', 'extension.js', 'format.js', 'runner.js', 'language-configuration.json',
   'icon.svg', 'README.md', 'LICENSE', 'syntaxes/xvn.tmLanguage.json', 'snippets/xvn.json',
   'examples/hello.xvn'];
+// Bundle the Xvn interpreter itself: one-click install, only Python required.
+(function walk(dir, rel) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (e.name === '__pycache__') continue;
+    const r = rel ? rel + '/' + e.name : e.name;
+    if (e.isDirectory()) walk(path.join(dir, e.name), r);
+    else include.push('interpreter/' + r);
+  }
+})(path.join(root, 'interpreter'), '');
+if (!include.includes('interpreter/xvn_lang/__main__.py')) {
+  throw new Error('Bundled interpreter missing: run npm run sync-interpreter first');
+}
 for (const rel of include) {
   const dest = path.join(stage, 'extension', rel);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   fs.copyFileSync(path.join(root, rel), dest);
 }
+console.log('Bundled files:', include.length);
 
 fs.writeFileSync(path.join(stage, '[Content_Types].xml'),
   '<?xml version="1.0" encoding="utf-8"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
@@ -26,6 +39,7 @@ fs.writeFileSync(path.join(stage, '[Content_Types].xml'),
   '<Default Extension="md" ContentType="text/markdown"/>' +
   '<Default Extension="svg" ContentType="image/svg+xml"/>' +
   '<Default Extension="xvn" ContentType="text/plain"/>' +
+  '<Default Extension="py" ContentType="text/plain"/>' +
   '<Default Extension="vsixmanifest" ContentType="text/xml"/>' +
   '<Default Extension="" ContentType="text/plain"/></Types>\n');
 
