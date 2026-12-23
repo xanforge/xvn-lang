@@ -11,7 +11,7 @@ fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(path.join(stage, 'extension'), { recursive: true });
 
 const include = ['package.json', 'extension.js', 'format.js', 'runner.js', 'language-configuration.json',
-  'icon.svg', 'README.md', 'LICENSE', 'syntaxes/xvn.tmLanguage.json', 'snippets/xvn.json',
+  'icon.svg', 'icon.png', 'README.md', 'LICENSE', 'syntaxes/xvn.tmLanguage.json', 'snippets/xvn.json',
   'examples/hello.xvn'];
 // Bundle the Xvn interpreter itself: one-click install, only Python required.
 (function walk(dir, rel) {
@@ -38,6 +38,7 @@ fs.writeFileSync(path.join(stage, '[Content_Types].xml'),
   '<Default Extension="js" ContentType="application/javascript"/>' +
   '<Default Extension="md" ContentType="text/markdown"/>' +
   '<Default Extension="svg" ContentType="image/svg+xml"/>' +
+  '<Default Extension="png" ContentType="image/png"/>' +
   '<Default Extension="xvn" ContentType="text/plain"/>' +
   '<Default Extension="py" ContentType="text/plain"/>' +
   '<Default Extension="vsixmanifest" ContentType="text/xml"/>' +

@@ -184,11 +184,17 @@
   "license": "MIT",
   "main": "./extension.js",
   "name": "xvn-studio",
-  "publisher": "blxkhearted-xvn",
+  "publisher": "xanforge",
   "scripts": {
     "package": "node scripts/package-vsix.js",
     "sync-interpreter": "node scripts/sync-interpreter.js",
     "test": "node tests/test-format.js && node tests/test-runner.js"
   },
-  "version": "1.1.0"
+  "version": "1.1.0",
+  "icon": "icon.png",
+  "homepage": "https://xvn-studio.vercel.app/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/xanforge/xvn-lang.git"
+  }
 }
