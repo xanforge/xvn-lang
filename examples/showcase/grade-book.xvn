@@ -1,0 +1,20 @@
+// Showcase: grade book — classes, errors, closures.
+// Run: xvn examples/showcase/grade-book.xvn   (also runs in the playground)
+class Student {
+  init(name) { this.name = name; this.scores = []; }
+  add(score) {
+    if (score < 0 || score > 100) { throw Error("score out of range: {score}"); }
+    this.scores.push(score);
+  }
+  average() {
+    let sum = 0;
+    for s in this.scores { sum += s; }
+    return sum / len(this.scores);
+  }
+}
+
+let ada = Student("Ada");
+for score in [82, 91, 77] { ada.add(score); }
+try { ada.add(140); } catch (e) { print("rejected: {e.message}"); }
+print("{ada.name} average: {ada.average()}");
+print(ada.average() >= 70 ? "distinction pace" : "keep pushing");

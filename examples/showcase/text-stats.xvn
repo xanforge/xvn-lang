@@ -1,0 +1,15 @@
+// Showcase: text stats — strings, maps, sorting, match.
+// Run: xvn examples/showcase/text-stats.xvn   (also runs in the playground)
+let text = "witness is the voice witness is the witness";
+let counts = {};
+let all = text.split(" ");
+for word in all {
+  if (counts[word] == null) { counts[word] = 0; }
+  counts[word] += 1;
+}
+let words = keys(counts).sort();
+print("{len(all)} words, {len(words)} unique");
+for word in words {
+  let label = match counts[word] { 1 => "once", 2 => "twice", n => "{n} times" };
+  print("{word}: {label}");
+}

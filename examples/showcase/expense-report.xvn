@@ -1,0 +1,22 @@
+// Showcase: expense report — maps, filter, closures, interpolation.
+// Run: xvn examples/showcase/expense-report.xvn   (also runs in the playground)
+let expenses = [
+  {item: "data", amount: 3500, kind: "work"},
+  {item: "transport", amount: 2000, kind: "life"},
+  {item: "studio time", amount: 15000, kind: "work"},
+  {item: "food", amount: 4500, kind: "life"}
+];
+
+fn total(rows) {
+  let sum = 0;
+  for row in rows { sum += row.amount; }
+  return sum;
+}
+
+let work = expenses.filter(fn(e) { return e.kind == "work"; });
+print("total spent: NGN {total(expenses)}");
+print("work spend:  NGN {total(work)} ({len(work)} items)");
+for e in expenses {
+  let flag = e.amount >= 10000 ? "  <- big one" : "";
+  print("- {e.item}: NGN {e.amount}{flag}");
+}
