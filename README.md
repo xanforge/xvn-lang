@@ -112,7 +112,16 @@ print(pentest.scan_common("127.0.0.1"));
 print(pentest.header_audit("http://127.0.0.1:8080/").grade);
 print(pentest.hash_id("5d41402abc4b2a76b9719d911017c592"));
 ```
-Tools: `examples/pentest/portscan.xvn`, `header-audit.xvn`, `hashid.xvn`.
+Tools (all written in Xvn): `examples/pentest/portscan.xvn`,
+`header-audit.xvn`, `hashid.xvn`, `dir-enum.xvn` (path discovery),
+`web-audit.xvn` (tech fingerprint, cookie flags, HTTP methods, CORS
+reflection, open redirect, robots.txt in one pass), `jwt-audit.xvn` and
+`secrets-scan.xvn` (offline, redacted findings). Library functions:
+`port_scan scan_common banner_grab header_audit subdomain_enum hash_id
+crack_hash dir_enum cors_check open_redirect cookie_audit
+tech_fingerprint http_methods robots jwt_audit secrets_scan`.
+Raw web tools speak HTTP/1.0 (no TLS in `net.connect`), so they are
+http-only and refuse https URLs rather than failing silently.
 
 ## Engines
 Tree-walking interpreter (reference) · bytecode VM with classes/try/match/
