@@ -11,6 +11,23 @@ languages work under the hood.
 > Write and run Xvn on phone or desktop; code auto-formats as you type.
 > Full language (net/crypto/sqlite/thread/pentest stdlib) runs from this repo.
 
+[![Open VSX](https://img.shields.io/open-vsx/v/xanforge/xvn-studio?label=Open%20VSX)](https://open-vsx.org/extension/xanforge/xvn-studio)
+[![Open VSX downloads](https://img.shields.io/open-vsx/dt/xanforge/xvn-studio)](https://open-vsx.org/extension/xanforge/xvn-studio)
+
+## Editor — Xvn Studio extension
+Syntax highlighting, snippets, auto-format as you type, completions/hover,
+and a ▶ Run button (bundled interpreter; only Python 3.9+ required) for
+VS Code-compatible editors via [Open VSX](https://open-vsx.org/extension/xanforge/xvn-studio)
+(VSCodium, Gitpod, Codespaces and other open editors). Search **Xvn Studio**
+in Extensions, or install by ID:
+
+```bash
+code --install-extension xanforge.xvn-studio
+```
+
+No install? Use the web editor: [xvn-studio.vercel.app](https://xvn-studio.vercel.app).
+Extension source lives in [`vscode-xvn/`](vscode-xvn/).
+
 ```xvn
 fn fib(n) {
   if (n < 2) { return n; }
