@@ -1,0 +1,8 @@
+print("Blxkhearted Xvn");
+let age = 24;
+print(age + 1);
+if (age >= 18) {
+  print("adult");
+} else {
+  print("minor");
+}
