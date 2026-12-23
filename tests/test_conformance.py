@@ -236,7 +236,7 @@ class TestToolingConformance(unittest.TestCase):
                               cwd=ROOT, capture_output=True, text=True, timeout=60, **kw)
 
     def test_cli_surface(self):
-        self.assertIn("Xvn 2.0.0", self.cli(["--version"]).stdout)
+        self.assertIn("Xvn " + __import__("xvn_lang").__version__, self.cli(["--version"]).stdout)
         help_out = self.cli(["--help"]).stdout
         for word in ["repl", "check", "vm", "dis", "fmt", "lint", "debug", "profile", "pkg"]:
             self.assertIn(word, help_out)
@@ -255,7 +255,7 @@ class TestToolingConformance(unittest.TestCase):
         r = self.cli(["repl"], input="let x = 2;\nprint(x * 3);\n"
                                      "fn f(a) {\nreturn a + 1;\n}\nprint(f(1));\nexit\n")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("Xvn 2.0.0", r.stdout)
+        self.assertIn("Xvn " + __import__("xvn_lang").__version__, r.stdout)
         self.assertIn("6", r.stdout)
         self.assertIn("2", r.stdout)
 

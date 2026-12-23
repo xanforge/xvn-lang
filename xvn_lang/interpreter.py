@@ -206,9 +206,18 @@ class Interpreter:
             os.path.join(os.path.expanduser(os.environ.get("XVN_HOME", "~/.xvn")), "lib", path),
         ] + [os.path.join(d, path) for d in os.environ.get("XVN_PATH","").split(os.pathsep) if d]
         full = next((c for c in candidates if os.path.exists(c)), None)
-        if full is None: self.error(f"module not found: {n.path}", n)
-        with open(full, encoding="utf-8") as f: src = f.read()
-        sub = Interpreter(src, full, self.output, os.path.dirname(full), sandbox=self.sandbox, limits=self.gov.limits)
+        if full is None:
+            # Bundled library inside a zipapp / frozen binary: no real file.
+            try:
+                import pkgutil
+                data = pkgutil.get_data(__package__, "lib/" + os.path.basename(path))
+            except Exception:
+                data = None
+            if data is None: self.error(f"module not found: {n.path}", n)
+            src, full = data.decode("utf-8"), "lib/" + os.path.basename(path)
+        else:
+            with open(full, encoding="utf-8") as f: src = f.read()
+        sub = Interpreter(src, full, self.output, os.path.dirname(os.path.abspath(full)) if os.path.exists(full) else self.base_dir, sandbox=self.sandbox, limits=self.gov.limits)
         sub.gov = self.gov
         sub._script_args = self._script_args
         sub.run(parse(src, full))

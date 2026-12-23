@@ -1,0 +1,8 @@
+include README.md LICENSE CHANGELOG.md SECURITY.md CONFORMANCE.md
+include install.sh install.ps1 xvn.spec
+recursive-include docs *.md *.svg
+recursive-include examples *.xvn
+recursive-include selfhost *.xvn
+recursive-include tools *.py
+global-exclude *.pyc
+global-exclude __pycache__

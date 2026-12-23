@@ -112,88 +112,10 @@ def lint_source(source, filename="<xvn>"):
     return warnings
 
 
-# ---- package manager --------------------------------------------------------
-# Local registry: ~/.xvn/registry/<name>/<version>/ with xvn.json + .xvn files.
-# Installed packages land in ~/.xvn/lib/<name>.xvn (importable) — skeleton
-# until a hosted registry exists; publish = copy into the local registry.
-def _home():
-    return os.path.expanduser(os.environ.get("XVN_HOME", "~/.xvn"))
-
-
-_PKG_PART = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
-
-def _check_pkg_part(value, what):
-    """Package names/versions become filesystem paths under ~/.xvn;
-    reject separators and dot-segments so a crafted name or manifest
-    cannot read/write outside the registry/lib directories."""
-    if not isinstance(value, str) or not _PKG_PART.match(value) or ".." in value:
-        raise XvnError(f"invalid package {what}: {value!r}")
-    return value
-
-
-def pkg_init(directory=".", name=None):
-    manifest = {"name": name or os.path.basename(os.path.abspath(directory)),
-                "version": "0.1.0", "main": "main.xvn", "dependencies": {}}
-    path = os.path.join(directory, "xvn.json")
-    if os.path.exists(path): return f"xvn.json already exists in {directory}"
-    with open(path, "w", encoding="utf-8") as f: json.dump(manifest, f, indent=2)
-    main = os.path.join(directory, "main.xvn")
-    if not os.path.exists(main):
-        with open(main, "w", encoding="utf-8") as f:
-            f.write(f'// {manifest["name"]} — by Blxkhearted Xvn\nprint("hello from {manifest["name"]}");\n')
-    return f"initialized {manifest['name']} (xvn.json + main.xvn)"
-
-
-def pkg_publish(directory="."):
-    with open(os.path.join(directory, "xvn.json"), encoding="utf-8") as f:
-        manifest = json.load(f)
-    dest = os.path.join(_home(), "registry",
-                        _check_pkg_part(manifest["name"], "name"),
-                        _check_pkg_part(manifest["version"], "version"))
-    os.makedirs(dest, exist_ok=True)
-    for name in os.listdir(directory):
-        if name.endswith((".xvn", ".json", ".md")):
-            shutil.copy(os.path.join(directory, name), os.path.join(dest, name))
-    return f"published {manifest['name']}@{manifest['version']} to local registry"
-
-
-def pkg_list():
-    reg = os.path.join(_home(), "registry")
-    out = []
-    if os.path.isdir(reg):
-        for name in sorted(os.listdir(reg)):
-            for version in sorted(os.listdir(os.path.join(reg, name))):
-                out.append(f"{name}@{version}")
-    lib = os.path.join(_home(), "lib")
-    installed = sorted(f[:-4] for f in os.listdir(lib) if f.endswith(".xvn")) if os.path.isdir(lib) else []
-    return {"registry": out, "installed": installed}
-
-
-def pkg_install(name, directory="."):
-    _check_pkg_part(name, "name")
-    reg = os.path.join(_home(), "registry", name)
-    if not os.path.isdir(reg):
-        raise XvnError(f"package '{name}' not in local registry (publish it first, or check the name)")
-    version = _check_pkg_part(sorted(os.listdir(reg))[-1], "version")
-    src = os.path.join(reg, version)
-    with open(os.path.join(src, "xvn.json"), encoding="utf-8") as f:
-        manifest = json.load(f)
-    lib = os.path.join(_home(), "lib"); os.makedirs(lib, exist_ok=True)
-    main = os.path.basename(str(manifest.get("main", "main.xvn")))
-    if not main.endswith(".xvn"):
-        raise XvnError(f"invalid package main file: {main!r}")
-    shutil.copy(os.path.join(src, main), os.path.join(lib, name + ".xvn"))
-    # record dependency in ./xvn.json if present
-    local = os.path.join(directory, "xvn.json")
-    if os.path.exists(local):
-        with open(local, encoding="utf-8") as f: mine = json.load(f)
-        mine.setdefault("dependencies", {})[name] = version
-        with open(local, "w", encoding="utf-8") as f: json.dump(mine, f, indent=2)
-    return f"installed {name}@{version} -> import {name};"
-
-
-def pkg_add(name, directory="."):
-    return pkg_install(name, directory)
+# ---- package manager (implementation: xvn_lang/pkg.py) ----------------------
+from .pkg import (pkg_init, pkg_publish, pkg_list, pkg_install, pkg_add,
+                  pkg_remove, pkg_update)  # noqa: F401
+from .pkg import check_part as _check_pkg_part  # noqa: F401  (audit-test compat)
 
 
 # ---- debugger-lite + profiler ----------------------------------------------

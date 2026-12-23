@@ -1,16 +1,33 @@
 [build-system]
 requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
+
 [project]
 name = "xvn-lang"
-version = "2.0.0"
+version = "2.1.0"
 description = "Xvn — a programming language by Blxkhearted Xvn"
 readme = "README.md"
 requires-python = ">=3.9"
 license = {text = "MIT"}
 authors = [{name = "Blxkhearted Xvn"}]
+keywords = ["programming-language", "interpreter", "bytecode-vm", "xvn"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Software Development :: Interpreters",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://alien-season.vercel.app/links"
+Repository = "https://github.com/xanforge/xvn-lang"
+"Try in browser" = "https://xvn-studio.vercel.app"
+"Editor extension" = "https://open-vsx.org/extension/xanforge/xvn-studio"
+
 [project.scripts]
 xvn = "xvn_lang.cli:main"
+
 [tool.setuptools]
 packages = ["xvn_lang"]
 

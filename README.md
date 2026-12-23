@@ -69,20 +69,35 @@ let total = [1, 2, 3] |> sum;
 ```
 
 ## Install / run
-Requires Python 3.9+ (stdlib only, no dependencies).
+No Python configuration, no PYTHONPATH, no clone required.
+Full guide: [docs/INSTALL.md](docs/INSTALL.md).
+
 ```bash
-pip install .            # provides the `xvn` command
+# Native binary (no Python at all) — GitHub Releases:
+#   xvn-linux-x86_64 / xvn-windows-x86_64.exe / xvn-macos-arm64
+# One-line installer (single-file zipapp; only needs Python 3.9+ present):
+curl -fsSL https://raw.githubusercontent.com/xanforge/xvn-lang/main/install.sh | sh
+# Windows:  irm https://raw.githubusercontent.com/xanforge/xvn-lang/main/install.ps1 | iex
+# Or: pipx install xvn-lang   /   ./xvn.pyz hello.xvn (from the release bundle)
+
+xvn doctor               # verify the installation
+xvn init myapp           # new project (xvn.json + main.xvn)
 xvn examples/hello.xvn   # run a program
 xvn repl                 # interactive REPL
+xvn -e 'print("hi");'    # one-liner
 xvn check file.xvn       # parse only
 xvn vm file.xvn          # bytecode VM (full language)
 xvn dis file.xvn         # disassemble bytecode
 xvn c file.xvn           # transpile int/string/list subset to C
 xvn fmt|lint|debug|profile file.xvn
-xvn pkg init|publish|install <name>|list
+xvn pkg install <name>[@^1.2.0]  # deps: semver specs, transitive, lockfile
+xvn pkg install          # reproduce from xvn.json + xvn.lock.json
+xvn pkg update|remove <name>|publish|list
 xvn --version
 ```
-Or without installing: `python3 -m xvn_lang examples/hello.xvn`
+From source instead: `pip install .` or `python3 -m xvn_lang examples/hello.xvn`.
+Build release artifacts: `python3 tools/build_dist.py` (zipapp + bundles +
+checksums); native binaries: `pyinstaller xvn.spec`.
 
 ## Tour
 - Variables: `let x = 5;` `const PI = 3.14159;` compound `x += 1;`
@@ -247,7 +262,7 @@ pentest tools). VSCode highlighting in `vscode-xvn/`.
 
 ## Honest limits
 C transpiler subset is int/string/list (classes/maps/closures raise
-CompileError); package registry is local (`~/.xvn/registry`) until hosted;
+CompileError); package registry is local/filesystem (`~/.xvn/registry`, `$XVN_REGISTRY`) until hosted — resolver/lockfile formats are hosted-ready; zipapp needs Python 3.9+ present, native release binaries do not;
 threading is async-lite over host threads (shared state needs care);
 level-2 self-host (self-host running itself) too slow to verify yet;
 GC is host Python GC + mark-sweep demo.

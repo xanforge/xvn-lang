@@ -24,7 +24,19 @@ Usage:
   xvn lint <file.xvn>   lint warnings
   xvn debug <file.xvn>  line-trace debugger-lite
   xvn profile <file.xvn> function call profiler
-  xvn pkg init|publish|list|install <name>|add <name>
+  xvn pkg init [name]   create xvn.json + main.xvn
+  xvn pkg install       install deps from xvn.json (writes xvn.lock.json)
+  xvn pkg install <name>[@spec]|<path>|<archive.zip>
+                        add + install a package (specs: ^1.2.0 ~1.2.0
+                        >=1.0 <2.0 1.2.x exact); transitive deps included
+  xvn pkg update [name] re-resolve to newest satisfying versions
+  xvn pkg remove <name> uninstall + drop from xvn.json/lockfile
+  xvn pkg publish       publish this package to the local registry
+  xvn pkg list          registry + installed packages
+  xvn init [name]       alias for pkg init
+  xvn doctor            check this installation (runtime, home, registry)
+  xvn -e "<code>"       run a one-liner
+  xvn -                 run a program from stdin
   xvn --version         show version
   xvn --help            this help"""
 
@@ -55,8 +67,17 @@ def _limits(sandbox, timeout, max_steps):
 def run_isolated(path, timeout=5.0, max_steps=None):
     """Subprocess + rlimits + kill. POSIX rlimits best-effort."""
     import subprocess
-    cmd = [sys.executable, "-m", "xvn_lang", "run", "--sandbox",
-           "--timeout", str(timeout)]
+    main_file = getattr(sys.modules.get("__main__"), "__file__", "") or ""
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "run", "--sandbox", "--timeout", str(timeout)]
+    elif ".pyz" in main_file or ".zip" in main_file:
+        archive = main_file.split(".pyz")[0] + ".pyz" if ".pyz" in main_file \
+            else main_file.split(".zip")[0] + ".zip"
+        cmd = [sys.executable, archive, "run", "--sandbox",
+               "--timeout", str(timeout)]
+    else:
+        cmd = [sys.executable, "-m", "xvn_lang", "run", "--sandbox",
+               "--timeout", str(timeout)]
     if max_steps: cmd += ["--max-steps", str(max_steps)]
     cmd.append(path)
     def _preexec():
@@ -123,6 +144,44 @@ def repl():
         except XvnError as e: print(e.format())
     return 0
 
+def doctor():
+    import platform
+    from . import pkg as _pkg
+    home = _pkg.home()
+    lib = os.path.join(home, "lib")
+    installed = ([f[:-4] for f in os.listdir(lib) if f.endswith(".xvn")]
+                 if os.path.isdir(lib) else [])
+    try:
+        import pkgutil
+        bundled = pkgutil.get_data(__package__, "lib/pentest.xvn") is not None
+    except Exception:
+        bundled = False
+    frozen = bool(getattr(sys, "frozen", False))
+    main_file = getattr(sys.modules.get("__main__"), "__file__", "") or ""
+    kind = ("native binary" if frozen else
+            "zipapp" if (".pyz" in main_file or ".zip" in main_file) else "python package")
+    print(f"Xvn {__version__} ({kind}) — by Blxkhearted Xvn")
+    print(f"platform: {platform.system()} {platform.machine()} / Python {platform.python_version()}")
+    print(f"executable: {sys.executable}")
+    print(f"XVN_HOME: {home} ({'exists' if os.path.isdir(home) else 'will be created on first pkg install'})")
+    print(f"registry: {', '.join(_pkg.registry_roots())}")
+    print(f"installed packages: {', '.join(sorted(installed)) or '(none)'}")
+    print(f"bundled pentest library: {'ok' if bundled else 'MISSING'}")
+    print("doctor: OK" if bundled else "doctor: problems found")
+    return 0 if bundled else 1
+
+
+def run_code(source, script_args=()):
+    interp = Interpreter(source, "<eval>")
+    interp._script_args = list(script_args)
+    try:
+        interp.run(parse(source, "<eval>")); return 0
+    except ThrowSignal as e:
+        print(f"uncaught throw: {stringify(e.value)}", file=sys.stderr); return 1
+    except XvnError as e:
+        print(e.format(), file=sys.stderr); return 1
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv or argv[0] == "repl": return repl()
@@ -147,6 +206,20 @@ def main(argv=None):
         return check_file(argv[1])
     if argv[0] in ("fmt", "lint", "debug", "profile", "pkg"):
         return run_tool(argv[0], argv[1:])
+    if argv[0] == "doctor": return doctor()
+    if argv[0] == "init": return run_tool("pkg", ["init"] + argv[1:])
+    if argv[0] in ("-e", "--eval"):
+        if len(argv) < 2: print(USAGE, file=sys.stderr); return 2
+        return run_code(argv[1], argv[2:])
+    if argv[0] == "-": return run_code(sys.stdin.read(), argv[1:])
+    if not argv[0].endswith(".xvn") and "/" not in argv[0] and "\\" not in argv[0]:
+        import difflib
+        known = ["run", "repl", "check", "vm", "dis", "fmt", "lint", "debug",
+                 "profile", "pkg", "init", "doctor", "help", "version"]
+        near = difflib.get_close_matches(argv[0], known, n=1)
+        if near:
+            print(f"xvn: unknown command '{argv[0]}' — did you mean '{near[0]}'?",
+                  file=sys.stderr); return 2
     return run_file(argv[0], argv[1:])
 
 if __name__ == "__main__":
@@ -186,8 +259,12 @@ def run_tool(mode, args):
                 print("registry:", ", ".join(info["registry"]) or "(empty)")
                 print("installed:", ", ".join(info["installed"]) or "(none)")
                 return 0
-            if cmd in ("install", "add") and len(args) > 1:
-                print(tools.pkg_install(args[1])); return 0
+            if cmd in ("install", "add"):
+                print(tools.pkg_install(args[1] if len(args) > 1 else None)); return 0
+            if cmd == "update":
+                print(tools.pkg_update(args[1] if len(args) > 1 else None)); return 0
+            if cmd in ("remove", "rm", "uninstall") and len(args) > 1:
+                print(tools.pkg_remove(args[1])); return 0
             print(USAGE, file=sys.stderr); return 2
         if not args: print(USAGE, file=sys.stderr); return 2
         path = next((a for a in args if not a.startswith("--")), None)
