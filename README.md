@@ -121,8 +121,13 @@ self-hosted interpreter in `selfhost/` (Xvn written in Xvn, test-verified
 against the reference on all examples).
 
 See [docs/CURRICULUM.md](docs/CURRICULUM.md) — owner mastery course, basics
-to master — [docs/SPEC.md](docs/SPEC.md) for the grammar and
-[docs/TUTORIAL.md](docs/TUTORIAL.md) to learn it. Examples in `examples/`
+to master — [docs/SPEC.md](docs/SPEC.md) for the grammar,
+[docs/TUTORIAL.md](docs/TUTORIAL.md) to learn it,
+[docs/COMPATIBILITY.md](docs/COMPATIBILITY.md) for the engine/platform
+matrix and [SECURITY.md](SECURITY.md) for the security boundaries.
+Demos and verifiable evidence for this and sibling projects:
+<https://alien-season.vercel.app/proof> (official hub:
+<https://alien-season.vercel.app/links>). Examples in `examples/`
 (hello, fib, fizzbuzz, classes, todo, SEV calculator, memecoin ladder,
 pentest tools). VSCode highlighting in `vscode-xvn/`.
 
