@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="250" viewBox="0 0 980 250" role="img" aria-label="Xvn security tools — web audit (localhost lab)">
+<rect width="980" height="250" rx="14" fill="#0b0f0c"/>
+<rect width="980" height="44" rx="14" fill="#131a14"/><rect y="30" width="980" height="14" fill="#131a14"/>
+<circle cx="24" cy="22" r="6" fill="#e5534b"/><circle cx="46" cy="22" r="6" fill="#e3b341"/><circle cx="68" cy="22" r="6" fill="#3fb950"/>
+<text x="92" y="28" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" fill="#d4af37">Xvn security tools — web audit (localhost lab)</text>
+<text x="24" y="72" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#7ee787" font-weight="600" xml:space="preserve">$ xvn examples/pentest/web-audit.xvn http://127.0.0.1:8080/ --authorized</text>
+<text x="24" y="93" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">Tech: [Server: Apache/2.4 (lab), X-Powered-By: PHP/8.2, PHP, WordPress]</text>
+<text x="24" y="114" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">Cookie session missing: [HttpOnly, Secure, SameSite]</text>
+<text x="24" y="135" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">Methods: [GET, POST, OPTIONS, TRACE, PUT, DELETE]  risky: [TRACE, PUT, DELETE]</text>
+<text x="24" y="156" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">CORS allow-origin=https://evil.example credentials=true vulnerable=true</text>
+<text x="24" y="177" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">Open redirect (next): status=302 location=https://evil.example/ vulnerable=true</text>
+<text x="24" y="198" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">robots.txt disallowed: [/admin, /private]</text>
+<text x="24" y="219" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">robots.txt sitemaps: [http://127.0.0.1/sitemap.xml]</text>
+</svg>

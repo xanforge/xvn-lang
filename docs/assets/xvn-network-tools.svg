@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="397" viewBox="0 0 980 397" role="img" aria-label="Xvn security tools — port scan, headers, paths (localhost lab)">
+<rect width="980" height="397" rx="14" fill="#0b0f0c"/>
+<rect width="980" height="44" rx="14" fill="#131a14"/><rect y="30" width="980" height="14" fill="#131a14"/>
+<circle cx="24" cy="22" r="6" fill="#e5534b"/><circle cx="46" cy="22" r="6" fill="#e3b341"/><circle cx="68" cy="22" r="6" fill="#3fb950"/>
+<text x="92" y="28" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14" fill="#d4af37">Xvn security tools — port scan, headers, paths (localhost lab)</text>
+<text x="24" y="72" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#7ee787" font-weight="600" xml:space="preserve">$ xvn examples/pentest/portscan.xvn 127.0.0.1 --authorized</text>
+<text x="24" y="93" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">Scanning 127.0.0.1 (common ports)...</text>
+<text x="24" y="114" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">  8080/tcp open</text>
+<text x="24" y="135" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">1 open port(s)</text>
+<text x="24" y="156" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve"></text>
+<text x="24" y="177" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#7ee787" font-weight="600" xml:space="preserve">$ xvn examples/pentest/header-audit.xvn http://127.0.0.1:8080/ --authorized</text>
+<text x="24" y="198" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">http://127.0.0.1:8080/ -&gt; 200, grade F</text>
+<text x="24" y="219" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">Missing security headers: [strict-transport-security, content-security-policy, x-content-type-</text>
+<text x="24" y="240" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">    options, x-frame-options, referrer-policy, permissions-policy]</text>
+<text x="24" y="261" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve"></text>
+<text x="24" y="282" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#7ee787" font-weight="600" xml:space="preserve">$ xvn examples/pentest/dir-enum.xvn http://127.0.0.1:8080 --authorized</text>
+<text x="24" y="303" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">200  /admin  (43 bytes)</text>
+<text x="24" y="324" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">  200  /login  (43 bytes)</text>
+<text x="24" y="345" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">  200  /.env  (43 bytes)</text>
+<text x="24" y="366" font-family="ui-monospace,Menlo,Consolas,monospace" font-size="14.5" fill="#e6edf3" xml:space="preserve">  200  /robots.txt  (88 bytes)</text>
+</svg>
