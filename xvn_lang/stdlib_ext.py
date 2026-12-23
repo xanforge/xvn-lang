@@ -242,7 +242,7 @@ def ext_module(name, interp):
     if name == "thread":
         return Namespace("thread", {
             "spawn": lambda fn, args=None: _spawn(interp, fn, args),
-            "sleep": lambda s: _time.sleep(float(s)),
+            "sleep": lambda s: interp.gov.sleep(s),
             "parallel_map": lambda fn, items: _parallel_map(interp, fn, items),
         })
     if name == "sqlite":

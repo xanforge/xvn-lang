@@ -106,7 +106,13 @@ checksums); native binaries: `pyinstaller xvn.spec`.
 - Functions: `fn add(a,b){ return a+b; }`, anonymous `fn(x){...}`, closures, recursion
 - Classes: `class`, `init`, `this`, `extends`, `super.method()`
 - Errors: `try { throw "boom"; } catch(e) { print(e); }`
-- Modules: `import math;` `import "util.xvn" as util;`
+- Modules: `import math;` `import "util.xvn" as util;` — yes, programs
+  import and reuse other `.xvn` files (nested imports resolve relative to
+  the importing file; repeated imports are cached and share state;
+  circular imports are a clean error). Resolution order: importing
+  file's directory → bundled library (`pentest`) → installed packages
+  (`$XVN_HOME/lib/<name>/`, multi-file) → `$XVN_PATH`. Same rules on the
+  interpreter and the bytecode VM.
 - Match: `match x { 1 => "one", _ => "other" }`; pipe: `value |> fn`
 - Comments: `// line` and `/* block */`
 

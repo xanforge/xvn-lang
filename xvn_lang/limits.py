@@ -46,6 +46,8 @@ class Governor:
         self.steps = 0
         self.output_chars = 0
         self.filename = '<xvn>'; self.source = ''
+        self.module_cache = {}   # resolved path -> namespace values (shared)
+        self.import_stack = []   # [(key, display)] for cycle detection
         self.deadline = (time.monotonic() + self.limits.timeout
                          if self.limits.timeout else None)
     def tick(self, node=None):
@@ -58,6 +60,21 @@ class Governor:
             if time.monotonic() > self.deadline:
                 raise XvnError(f"resource limit: timeout ({lim.timeout}s) exceeded",
                                getattr(node, "line", 1), getattr(node, "col", 1), self.source, self.filename)
+    def remaining(self):
+        """Seconds until deadline, or None if unbounded."""
+        if self.deadline is None: return None
+        return max(0.0, self.deadline - time.monotonic())
+    def sleep(self, seconds):
+        """Sleep bounded by the deadline: a long sleep must not bypass
+        the timeout cap (sandbox/isolated). Raises on expiry."""
+        secs = float(seconds)
+        if secs < 0: raise XvnError("sleep: duration must be >= 0")
+        rem = self.remaining()
+        if rem is not None and secs > rem:
+            time.sleep(rem)
+            raise XvnError(f"resource limit: timeout ({self.limits.timeout}s) exceeded")
+        time.sleep(secs)
+        return None
     def check_size(self, value, node=None):
         lim = self.limits
         if isinstance(value, (str, bytes)) and len(value) > lim.max_string:

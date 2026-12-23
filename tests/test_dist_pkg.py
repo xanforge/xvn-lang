@@ -73,11 +73,11 @@ class TestInstall(PkgCase):
         out = pkg.pkg_install("alpha", self.proj)
         self.assertIn("transitive", out)
         self.assertTrue(os.path.exists(
-            os.path.join(os.environ["XVN_HOME"], "lib", "beta.xvn")))
-        os.remove(os.path.join(os.environ["XVN_HOME"], "lib", "beta.xvn"))
+            os.path.join(os.environ["XVN_HOME"], "lib", "beta", "main.xvn")))
+        import shutil; shutil.rmtree(os.path.join(os.environ["XVN_HOME"], "lib", "beta"))
         pkg.pkg_install(None, self.proj)  # reproduce from manifest+lock
         self.assertTrue(os.path.exists(
-            os.path.join(os.environ["XVN_HOME"], "lib", "beta.xvn")))
+            os.path.join(os.environ["XVN_HOME"], "lib", "beta", "main.xvn")))
 
     def test_cycle_rejected(self):
         self.make_pkg("aaa", "1.0.0", deps={"bbb": "*"})
@@ -99,7 +99,7 @@ class TestInstall(PkgCase):
         manifest = json.load(open(os.path.join(self.proj, "xvn.json")))
         self.assertNotIn("gamma", manifest["dependencies"])
         self.assertFalse(os.path.exists(
-            os.path.join(os.environ["XVN_HOME"], "lib", "gamma.xvn")))
+            os.path.join(os.environ["XVN_HOME"], "lib", "gamma")))
 
     def test_missing_package_errors(self):
         with self.assertRaises(XvnError):

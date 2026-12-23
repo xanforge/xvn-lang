@@ -81,7 +81,7 @@ def install_builtins(interp):
         "json_stringify": lambda v: _json.dumps(v, default=stringify),
         "read_file": lambda p: open(p,encoding="utf-8").read(),
         "write_file": lambda p,c: (open(p,"w",encoding="utf-8").write(stringify(c)), True)[1],
-        "now": lambda: _time.time(), "sleep": lambda s: _time.sleep(min(float(s), 5.0 if interp.sandbox else float(s))),
+        "now": lambda: _time.time(), "sleep": lambda s: interp.gov.sleep(s),
         "random_int": lambda a,b: _random.randint(int(a),int(b)),
         "random_float": lambda: _random.random(),
         "http_get": http_get,
@@ -126,7 +126,7 @@ def builtin_module(name, interp):
     if name == "json":
         return Namespace("json", {"parse":lambda s:_json.loads(s),"stringify":lambda v:_json.dumps(v,default=stringify)})
     if name == "time":
-        return Namespace("time", {"now":lambda:_time.time(),"sleep":lambda s:_time.sleep(float(s))})
+        return Namespace("time", {"now":lambda:_time.time(),"sleep":lambda s:interp.gov.sleep(s)})
     if name == "random":
         return Namespace("random", {"int":lambda a,b:_random.randint(int(a),int(b)),
             "float":lambda:_random.random(),"choice":lambda v:_random.choice(v),

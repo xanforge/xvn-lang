@@ -64,7 +64,9 @@ Specs in `xvn.json`: `"^1.2.0"`, `"~1.2.0"`, `">=1.0 <2.0"`, `"1.2.x"`,
 exact `"1.2.3"`, `"*"`. Packages resolve from `$XVN_REGISTRY` and
 `~/.xvn/registry`; a local directory or `.zip` with an `xvn.json` can be
 installed directly (`xvn pkg install ./somelib`). Installed packages are
-importable: `import somelib;`. `xvn.lock.json` pins exact versions with
+importable: `import somelib;`. Multi-file source packages install whole
+(to `$XVN_HOME/lib/somelib/`), so relative imports between their `.xvn`
+files keep working with no Python-specific changes. `xvn.lock.json` pins exact versions with
 sha256 integrity so installs are reproducible.
 
 ## Honest limits

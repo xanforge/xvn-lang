@@ -70,13 +70,18 @@ class Environment:
 
 class XvnFunction:
     def __init__(self, params, body, closure, name="", this=None, klass=None,
-                 param_types=None, return_type=""):
+                 param_types=None, return_type="", source="", filename="<xvn>",
+                 base_dir=None):
         self.params, self.body, self.closure, self.name = params, body, closure, name
         self.this, self.klass = this, klass
         self.param_types, self.return_type = param_types or [], return_type
+        # Origin module: errors/imports inside the body must resolve
+        # against the file that defined the function, not the caller.
+        self.source, self.filename, self.base_dir = source, filename, base_dir
     def bind(self, this, klass):
         return XvnFunction(self.params, self.body, self.closure, self.name, this, klass,
-                           self.param_types, self.return_type)
+                           self.param_types, self.return_type,
+                           self.source, self.filename, self.base_dir)
     def __repr__(self): return f"<fn {self.name or 'anonymous'}>"
 
 class XvnClass:
@@ -145,7 +150,9 @@ class Interpreter:
     def exec_FnDecl(self, n, env):
         return env.define(n.name, XvnFunction(n.params, n.body, env, n.name,
                           param_types=getattr(n, "param_types", []),
-                          return_type=getattr(n, "return_type", "")))
+                          return_type=getattr(n, "return_type", ""),
+                          source=self.source, filename=self.filename,
+                          base_dir=self.base_dir))
     def exec_ClassDecl(self, n, env):
         superclass = None
         if n.superclass:
@@ -153,7 +160,9 @@ class Interpreter:
             if not isinstance(superclass, XvnClass): self.error(f"'{n.superclass}' is not a class", n)
         methods = {m.name: XvnFunction(m.params, m.body, env, m.name,
                    param_types=getattr(m, "param_types", []),
-                   return_type=getattr(m, "return_type", "")) for m in n.methods}
+                   return_type=getattr(m, "return_type", ""),
+                   source=self.source, filename=self.filename,
+                   base_dir=self.base_dir) for m in n.methods}
         return env.define(n.name, XvnClass(n.name, superclass, methods))
     def exec_If(self, n, env):
         if truthy(self.eval(n.cond, env)): return self.exec_block(n.then, Environment(env))
@@ -190,39 +199,102 @@ class Interpreter:
             child = Environment(env); child.define(n.catch_var, e.message)
             return self.exec_block(n.catch_body, child)
     def exec_Throw(self, n, env):
-        raise ThrowSignal(self.eval(n.value, env), n.line, n.col)
-    def exec_Import(self, n, env):
+        raise ThrowSignal(self.eval(n.value, env), n.line, n.col, self.filename)
+    def _module_candidates(self, path):
+        """Yield candidate files for an import: relative to the importing
+        file, bundled lib, installed packages ($XVN_HOME/lib, incl.
+        multi-file package dirs with xvn.json), then $XVN_PATH."""
+        import json as _json
+        rel = path if path.endswith(".xvn") else path + ".xvn"
+        roots = []
+        if os.path.isabs(rel):
+            roots = [None]
+        else:
+            roots = [self.base_dir, os.path.join(os.path.dirname(__file__), "lib"),
+                     os.path.join(os.path.expanduser(
+                         os.environ.get("XVN_HOME", "~/.xvn")), "lib")]
+            roots += [d for d in os.environ.get("XVN_PATH", "").split(os.pathsep) if d]
+        for root in roots:
+            yield rel if root is None else os.path.join(root, rel)
+            # Multi-file source package: <root>/<name>/xvn.json -> main
+            if root is not None and "/" not in path and "\\" not in path:
+                pkg_dir = os.path.join(root, path)
+                manifest = os.path.join(pkg_dir, "xvn.json")
+                if os.path.isfile(manifest):
+                    try:
+                        with open(manifest, encoding="utf-8") as f:
+                            main = str(_json.load(f).get("main", "main.xvn"))
+                    except Exception:
+                        main = "main.xvn"
+                    main = os.path.normpath(main)
+                    if not main.startswith("..") and main.endswith(".xvn"):
+                        yield os.path.join(pkg_dir, main)
+                yield os.path.join(pkg_dir, "main.xvn")
+                yield os.path.join(pkg_dir, path + ".xvn")
+
+    def load_module(self, path, alias, node=None):
+        """Import a .xvn module (shared by interpreter + VM): cached so
+        repeated imports share state, cycles are a clean error."""
         if self.sandbox:
             from .limits import SANDBOX_MODULES
-            if n.path not in SANDBOX_MODULES:
-                self.error(f"sandbox: import '{n.path}' denied (allowed: {', '.join(sorted(SANDBOX_MODULES))})", n)
+            if path not in SANDBOX_MODULES:
+                self.error(f"sandbox: import '{path}' denied (allowed: {', '.join(sorted(SANDBOX_MODULES))})", node)
         from .stdlib import builtin_module
-        mod = builtin_module(n.path, self)
-        if mod is not None: return env.define(n.alias, mod)
-        path = n.path if n.path.endswith(".xvn") else n.path + ".xvn"
-        candidates = [path] if os.path.isabs(path) else [
-            os.path.join(self.base_dir, path),
-            os.path.join(os.path.dirname(__file__), "lib", path),
-            os.path.join(os.path.expanduser(os.environ.get("XVN_HOME", "~/.xvn")), "lib", path),
-        ] + [os.path.join(d, path) for d in os.environ.get("XVN_PATH","").split(os.pathsep) if d]
-        full = next((c for c in candidates if os.path.exists(c)), None)
+        mod = builtin_module(path, self)
+        if mod is not None: return mod
+        full = next((c for c in self._module_candidates(path)
+                     if os.path.isfile(c)), None)
+        src = None
         if full is None:
             # Bundled library inside a zipapp / frozen binary: no real file.
             try:
                 import pkgutil
-                data = pkgutil.get_data(__package__, "lib/" + os.path.basename(path))
+                data = pkgutil.get_data(__package__, "lib/" + os.path.basename(
+                    path if path.endswith(".xvn") else path + ".xvn"))
             except Exception:
                 data = None
-            if data is None: self.error(f"module not found: {n.path}", n)
-            src, full = data.decode("utf-8"), "lib/" + os.path.basename(path)
+            if data is None: self.error(f"module not found: {path}", node)
+            src = data.decode("utf-8")
+            full = "lib/" + os.path.basename(path if path.endswith(".xvn") else path + ".xvn")
+            key = "bundled:" + full
         else:
-            with open(full, encoding="utf-8") as f: src = f.read()
-        sub = Interpreter(src, full, self.output, os.path.dirname(os.path.abspath(full)) if os.path.exists(full) else self.base_dir, sandbox=self.sandbox, limits=self.gov.limits)
+            key = os.path.realpath(full)
+        cache = getattr(self.gov, "module_cache", None)
+        if cache is None:
+            cache = self.gov.module_cache = {}
+            self.gov.import_stack = []
+        if key in cache:
+            return Namespace(alias, cache[key])
+        stack = self.gov.import_stack
+        if any(k == key for k, _ in stack):
+            chain = " -> ".join([d for _, d in stack] + [path])
+            self.error(f"circular import: {chain}", node)
+        if src is None:
+            try:
+                with open(full, encoding="utf-8") as f: src = f.read()
+            except (OSError, UnicodeDecodeError) as e:
+                self.error(f"cannot read module '{path}': {e}", node)
+        base = (os.path.dirname(os.path.abspath(full))
+                if os.path.isfile(full) else self.base_dir)
+        sub = Interpreter(src, full, self.output, base,
+                          sandbox=self.sandbox, limits=self.gov.limits)
         sub.gov = self.gov
         sub._script_args = self._script_args
-        sub.run(parse(src, full))
-        values = {k:v for k,v in sub.globals.vars.items()}
-        return env.define(n.alias, Namespace(n.alias, values))
+        sub._call_depth = self._call_depth
+        stack.append((key, path))
+        try:
+            sub.run(parse(src, full))
+        finally:
+            stack.pop()
+        values = dict(sub.globals.vars)
+        # Keep the live globals dict so module state is shared, not copied.
+        values = sub.globals.vars
+        cache[key] = values
+        return Namespace(alias, values)
+
+    def exec_Import(self, n, env):
+        return env.define(n.alias, self.load_module(n.path, n.alias, n))
+
     def exec_ExprStmt(self, n, env): return self.eval(n.expr, env)
     def exec_Block(self, n, env): return self.exec_block(n.body, Environment(env))
     # expressions
@@ -350,7 +422,9 @@ class Interpreter:
     def eval_FnExpr(self, n, env):
         return XvnFunction(n.params, n.body, env, n.name,
                            param_types=getattr(n, "param_types", []),
-                           return_type=getattr(n, "return_type", ""))
+                           return_type=getattr(n, "return_type", ""),
+                           source=self.source, filename=self.filename,
+                           base_dir=self.base_dir)
     def eval_Match(self, n, env):
         subject = self.eval(n.subject, env)
         for pattern, expr in n.arms:
@@ -422,7 +496,16 @@ class Interpreter:
             env.define("this", callee.this)
             if callee.klass and callee.klass.superclass:
                 env.define("__super__", callee.klass.superclass)
-        try: result = self.exec_block(callee.body, env)
-        except ReturnSignal as r: result = r.value
+        old = (self.source, self.filename, self.base_dir)
+        if callee.filename:
+            self.source, self.filename = callee.source, callee.filename
+            if callee.base_dir: self.base_dir = callee.base_dir
+            self.gov.source, self.gov.filename = self.source, self.filename
+        try:
+            try: result = self.exec_block(callee.body, env)
+            except ReturnSignal as r: result = r.value
+        finally:
+            self.source, self.filename, self.base_dir = old
+            self.gov.source, self.gov.filename = old[0], old[1]
         check_type(result, callee.return_type, "return value")
         return result

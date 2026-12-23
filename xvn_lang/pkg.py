@@ -3,7 +3,9 @@
 Manifest:  xvn.json       {"name","version","main","dependencies":{name: spec}}
 Lockfile:  xvn.lock.json  exact versions + sha256 integrity of each package
 Registry:  $XVN_REGISTRY (pathsep list) and ~/.xvn/registry/<name>/<version>/
-Installed: ~/.xvn/lib/<name>.xvn  (importable as `import <name>;`)
+Installed: ~/.xvn/lib/<name>/ (whole package, importable as
+`import <name>;` via its xvn.json main; single-file lib/<name>.xvn
+from older installs still resolves)
 
 Version specs: "*", "1.2.3" exact, "^1.2.3", "~1.2.3", ">=1.0 <2.0",
 "1.2.x". Installs resolve the highest satisfying version, recurse into
@@ -195,15 +197,24 @@ def _install_one(name, spec, locked, stack, done):
     pin = locked.get(name, {}).get("version")
     version, src = resolve(name, pin if pin and satisfies(pin, spec) else spec)
     manifest = _manifest(src)
-    main = os.path.basename(str(manifest.get("main", "main.xvn")))
-    if not main.endswith(".xvn"):
+    main = os.path.normpath(str(manifest.get("main", "main.xvn")))
+    if main.startswith("..") or os.path.isabs(main) or not main.endswith(".xvn"):
         raise XvnError(f"invalid package main file: {main!r}")
+    if not os.path.isfile(os.path.join(src, main)):
+        raise XvnError(f"package {name}@{version} main file not found: {main}")
     lib = os.path.join(home(), "lib")
     os.makedirs(lib, exist_ok=True)
-    target = os.path.join(lib, name + ".xvn")
-    shutil.copy(os.path.join(src, main), target)
+    # Install the WHOLE package (multi-file .xvn source packages must keep
+    # their relative imports working), not just the main file.
+    target_dir = os.path.join(lib, name)
+    if os.path.isdir(target_dir):
+        shutil.rmtree(target_dir)
+    legacy = os.path.join(lib, name + ".xvn")
+    if os.path.exists(legacy):
+        os.remove(legacy)
+    shutil.copytree(src, target_dir)
     entry = {"version": version, "resolved": src,
-             "integrity": _sha256(target),
+             "integrity": _sha256(os.path.join(target_dir, main)),
              "dependencies": manifest.get("dependencies", {})}
     done[name] = entry
     for dep, dep_spec in sorted(entry["dependencies"].items()):
@@ -292,6 +303,9 @@ def pkg_remove(name, directory="."):
     lib_file = os.path.join(home(), "lib", name + ".xvn")
     if os.path.exists(lib_file):
         os.remove(lib_file)
+    lib_dir = os.path.join(home(), "lib", name)
+    if os.path.isdir(lib_dir):
+        shutil.rmtree(lib_dir)
     manifest_path = os.path.join(directory, "xvn.json")
     if os.path.exists(manifest_path):
         manifest = _manifest(directory)
@@ -323,8 +337,14 @@ def pkg_list(directory="."):
     installed = []
     if os.path.isdir(lib):
         for fn in sorted(os.listdir(lib)):
+            full = os.path.join(lib, fn)
             if fn.endswith(".xvn"):
                 name = fn[:-4]
-                ver = locked.get(name, {}).get("version")
-                installed.append(f"{name}@{ver}" if ver else name)
+            elif os.path.isdir(full) and os.path.exists(
+                    os.path.join(full, "xvn.json")):
+                name = fn
+            else:
+                continue
+            ver = locked.get(name, {}).get("version")
+            installed.append(f"{name}@{ver}" if ver else name)
     return {"registry": registry, "installed": installed}

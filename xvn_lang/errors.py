@@ -17,4 +17,5 @@ class ReturnSignal(Exception):
 class BreakSignal(Exception): pass
 class ContinueSignal(Exception): pass
 class ThrowSignal(Exception):
-    def __init__(self, value, line=1, col=1): self.value, self.line, self.col = value, line, col
+    def __init__(self, value, line=1, col=1, filename="<xvn>"):
+        self.value, self.line, self.col, self.filename = value, line, col, filename

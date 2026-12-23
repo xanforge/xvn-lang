@@ -40,20 +40,58 @@ Usage:
   xvn --version         show version
   xvn --help            this help"""
 
+class _FlagError(Exception):
+    pass
+
 def _parse_run_flags(args):
     sandbox = isolated = False; timeout = None; max_steps = None; rest = []
     i = 0
     while i < len(args):
         a = args[i]
+        # Flags are only parsed before the program file; everything after
+        # it belongs to the script (so `xvn tool.xvn --authorized` and
+        # script args like --timeout reach the program untouched).
+        if rest:
+            rest.append(a); i += 1; continue
         if a == "--sandbox": sandbox = True
         elif a == "--isolated": isolated = True; sandbox = True
-        elif a == "--timeout" and i+1 < len(args): timeout = float(args[i+1]); i += 1
-        elif a.startswith("--timeout="): timeout = float(a.split("=",1)[1])
-        elif a == "--max-steps" and i+1 < len(args): max_steps = int(args[i+1]); i += 1
-        elif a.startswith("--max-steps="): max_steps = int(a.split("=",1)[1])
+        elif a == "--timeout" or a.startswith("--timeout="):
+            raw = a.split("=", 1)[1] if "=" in a else (args[i+1] if i+1 < len(args) else None)
+            if raw is None: raise _FlagError("--timeout needs a value (seconds)")
+            if "=" not in a: i += 1
+            try: timeout = float(raw)
+            except ValueError: raise _FlagError(f"--timeout must be a number, got {raw!r}")
+            if timeout <= 0: raise _FlagError("--timeout must be > 0")
+        elif a == "--max-steps" or a.startswith("--max-steps="):
+            raw = a.split("=", 1)[1] if "=" in a else (args[i+1] if i+1 < len(args) else None)
+            if raw is None: raise _FlagError("--max-steps needs a value")
+            if "=" not in a: i += 1
+            try: max_steps = int(raw)
+            except ValueError: raise _FlagError(f"--max-steps must be an integer, got {raw!r}")
+            if max_steps <= 0: raise _FlagError("--max-steps must be > 0")
+        elif a.startswith("--") and a != "--":
+            raise _FlagError(f"unknown flag {a!r} (try xvn --help)")
         else: rest.append(a)
         i += 1
     return sandbox, isolated, timeout, max_steps, rest
+
+def _throw_text(e):
+    v = e.value
+    msg = getattr(v, "fields", {}).get("message") if hasattr(v, "fields") else None
+    return stringify(msg) if msg is not None else stringify(v)
+
+def _read_source(path):
+    """Read a .xvn file; return (source, None) or (None, exit_code)."""
+    if not os.path.exists(path):
+        print(f"xvn: file not found: {path}", file=sys.stderr); return None, 1
+    if os.path.isdir(path):
+        print(f"xvn: {path} is a directory, not a .xvn file", file=sys.stderr); return None, 1
+    try:
+        with open(path, encoding="utf-8") as f: return f.read(), None
+    except UnicodeDecodeError:
+        print(f"xvn: {path} is not valid UTF-8 text (binary file?)", file=sys.stderr); return None, 1
+    except OSError as e:
+        print(f"xvn: cannot read {path}: {e}", file=sys.stderr); return None, 1
 
 def _limits(sandbox, timeout, max_steps):
     from .limits import Limits
@@ -101,24 +139,23 @@ def run_isolated(path, timeout=5.0, max_steps=None):
         return 1
 
 def run_file(path, script_args=(), sandbox=False, limits=None):
-    if not os.path.exists(path):
-        print(f"xvn: file not found: {path}", file=sys.stderr); return 1
-    with open(path, encoding="utf-8") as f: source = f.read()
+    source, err = _read_source(path)
+    if err is not None: return err
     interp = Interpreter(source, path, base_dir=os.path.dirname(os.path.abspath(path)), sandbox=sandbox, limits=limits)
     interp._script_args = list(script_args)
+    interp.gov.import_stack = [(os.path.realpath(path), path)]
     try:
         interp.run(parse(source, path)); return 0
     except ThrowSignal as e:
-        print(f"{path}:{e.line}:{e.col}: uncaught throw: {stringify(e.value)}", file=sys.stderr); return 1
+        print(f"{getattr(e, 'filename', path)}:{e.line}:{e.col}: uncaught throw: {_throw_text(e)}", file=sys.stderr); return 1
     except XvnError as e:
         print(e.format(), file=sys.stderr); return 1
     except RecursionError:
         print(f"{path}: error: maximum recursion depth exceeded", file=sys.stderr); return 1
 
 def check_file(path):
-    if not os.path.exists(path):
-        print(f"xvn: file not found: {path}", file=sys.stderr); return 1
-    with open(path, encoding="utf-8") as f: source = f.read()
+    source, err = _read_source(path)
+    if err is not None: return err
     try:
         parse(source, path); print(f"{path}: OK"); return 0
     except XvnError as e:
@@ -149,8 +186,11 @@ def doctor():
     from . import pkg as _pkg
     home = _pkg.home()
     lib = os.path.join(home, "lib")
-    installed = ([f[:-4] for f in os.listdir(lib) if f.endswith(".xvn")]
-                 if os.path.isdir(lib) else [])
+    installed = []
+    if os.path.isdir(lib):
+        for f in sorted(os.listdir(lib)):
+            if f.endswith(".xvn"): installed.append(f[:-4])
+            elif os.path.isdir(os.path.join(lib, f)): installed.append(f)
     try:
         import pkgutil
         bundled = pkgutil.get_data(__package__, "lib/pentest.xvn") is not None
@@ -177,9 +217,11 @@ def run_code(source, script_args=()):
     try:
         interp.run(parse(source, "<eval>")); return 0
     except ThrowSignal as e:
-        print(f"uncaught throw: {stringify(e.value)}", file=sys.stderr); return 1
+        print(f"uncaught throw: {_throw_text(e)}", file=sys.stderr); return 1
     except XvnError as e:
         print(e.format(), file=sys.stderr); return 1
+    except RecursionError:
+        print("error: maximum recursion depth exceeded", file=sys.stderr); return 1
 
 
 def main(argv=None):
@@ -190,17 +232,24 @@ def main(argv=None):
     if argv[0] in ("run", "sandbox"):
         args = argv[1:]
         if argv[0] == "sandbox": args = ["--sandbox"] + args
-        sandbox, isolated, timeout, max_steps, rest = _parse_run_flags(args)
+        try:
+            sandbox, isolated, timeout, max_steps, rest = _parse_run_flags(args)
+        except _FlagError as e:
+            print(f"xvn: {e}", file=sys.stderr); return 2
         if not rest: print(USAGE, file=sys.stderr); return 2
         if isolated:
             return run_isolated(rest[0], timeout if timeout is not None else 5.0, max_steps)
         return run_file(rest[0], rest[1:], sandbox=sandbox,
                         limits=_limits(sandbox, timeout, max_steps))
     if argv[0] in ("vm","dis","c"):
-        sandbox, isolated, timeout, max_steps, rest = _parse_run_flags(argv[1:])
+        try:
+            sandbox, isolated, timeout, max_steps, rest = _parse_run_flags(argv[1:])
+        except _FlagError as e:
+            print(f"xvn: {e}", file=sys.stderr); return 2
         if not rest: print(USAGE, file=sys.stderr); return 2
         return run_stage(argv[0], rest[0], sandbox=sandbox,
-                         limits=_limits(sandbox, timeout, max_steps))
+                         limits=_limits(sandbox, timeout, max_steps),
+                         script_args=rest[1:])
     if argv[0] == "check":
         if len(argv) < 2: print(USAGE, file=sys.stderr); return 2
         return check_file(argv[1])
@@ -226,10 +275,9 @@ if __name__ == "__main__":
     sys.exit(main())
 
 
-def run_stage(mode, path, sandbox=False, limits=None):
-    if not os.path.exists(path):
-        print(f"xvn: file not found: {path}", file=sys.stderr); return 1
-    with open(path, encoding="utf-8") as f: source = f.read()
+def run_stage(mode, path, sandbox=False, limits=None, script_args=()):
+    source, err = _read_source(path)
+    if err is not None: return err
     try:
         program = parse(source, path)
         if mode == "c":
@@ -239,9 +287,13 @@ def run_stage(mode, path, sandbox=False, limits=None):
         code = compile_program(program)
         if mode == "dis":
             print(disassemble(code)); return 0
-        VM(sandbox=sandbox, limits=limits).run(code); return 0
+        vm = VM(sandbox=sandbox, limits=limits,
+                base_dir=os.path.dirname(os.path.abspath(path)))
+        vm.host._script_args = list(script_args)
+        vm.host.gov.import_stack = [(os.path.realpath(path), path)]
+        vm.run(code); return 0
     except ThrowSignal as e:
-        print(f"uncaught throw: {stringify(e.value)}", file=sys.stderr); return 1
+        print(f"uncaught throw: {_throw_text(e)}", file=sys.stderr); return 1
     except XvnError as e:
         print(e.format(), file=sys.stderr); return 1
 
@@ -272,7 +324,8 @@ def run_tool(mode, args):
         if not os.path.exists(path):
             print(f"xvn: file not found: {path}", file=sys.stderr); return 1
         if mode == "fmt":
-            with open(path, encoding="utf-8") as f: source = f.read()
+            source, err = _read_source(path)
+            if err is not None: return err
             formatted = tools.format_source(source)
             if "--check" in args:
                 if formatted != source: print(f"{path}: needs formatting"); return 1
@@ -280,7 +333,8 @@ def run_tool(mode, args):
             with open(path, "w", encoding="utf-8") as f: f.write(formatted)
             print(f"{path}: formatted"); return 0
         if mode == "lint":
-            with open(path, encoding="utf-8") as f: source = f.read()
+            source, err = _read_source(path)
+            if err is not None: return err
             warnings = tools.lint_source(source, path)
             for w in warnings: print(w)
             print(f"{path}: {len(warnings)} warning(s)")
@@ -288,7 +342,7 @@ def run_tool(mode, args):
         if mode == "debug": tools.debug_run(path, args[1:]); return 0
         if mode == "profile": tools.profile_run(path, args[1:]); return 0
     except ThrowSignal as e:
-        print(f"uncaught throw: {stringify(e.value)}", file=sys.stderr); return 1
+        print(f"uncaught throw: {_throw_text(e)}", file=sys.stderr); return 1
     except XvnError as e:
         print(e.format(), file=sys.stderr); return 1
     return 2

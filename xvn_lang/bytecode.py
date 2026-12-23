@@ -295,9 +295,9 @@ class Frame:
             self.slots[i][0] = a
 
 class VM:
-    def __init__(self, output=None, sandbox=False, limits=None):
+    def __init__(self, output=None, sandbox=False, limits=None, base_dir=None):
         self.sandbox=sandbox
-        self.host = Interpreter("", "<vm>", output=output, sandbox=sandbox, limits=limits)
+        self.host = Interpreter("", "<vm>", output=output, sandbox=sandbox, limits=limits, base_dir=base_dir)
         self.host._vm_call = self.call  # host methods may call VM closures back
         self.globals = dict(self.host.globals.vars)
         self.output = self.host.output
@@ -320,25 +320,10 @@ class VM:
             return callee(*args)
         raise XvnError(f"{type_name(callee)} is not callable")
     def import_module(self, path, alias):
-        if self.sandbox:
-            from .limits import SANDBOX_MODULES
-            if path not in SANDBOX_MODULES:
-                raise XvnError(f"sandbox: import '{path}' denied")
-        from .stdlib import builtin_module
-        mod = builtin_module(path, self.host)
-        if mod is not None: return mod
-        import os
-        from .parser import parse
-        rel = path if path.endswith(".xvn") else path + ".xvn"
-        candidates = [rel, os.path.join(os.path.dirname(__file__), "lib", rel),
-                      os.path.join(os.path.expanduser("~/.xvn/lib"), rel)]
-        full = next((c for c in candidates if os.path.exists(c)), None)
-        if full is None: raise XvnError(f"module not found: {path}")
-        with open(full, encoding="utf-8") as f: src = f.read()
-        sub = Interpreter(src, full, self.output, os.path.dirname(os.path.abspath(full)), sandbox=self.sandbox, limits=self.host.gov.limits)
-        sub.gov = self.host.gov
-        sub.run(parse(src, full))
-        return Namespace(alias, dict(sub.globals.vars))
+        # Same resolution/cache/cycle rules as the interpreter:
+        # script dir, bundled lib, $XVN_HOME packages, $XVN_PATH.
+        return self.host.load_module(path, alias)
+
     def execute(self, frame):
         while True:
             try:
