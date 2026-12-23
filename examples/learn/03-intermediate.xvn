@@ -1,0 +1,29 @@
+// Module 03 checkpoint — collections, errors, classes, closures, match.
+class Account {
+  init(owner, balance) { this.owner = owner; this.balance = balance; }
+  deposit(amount) { this.balance += amount; return this.balance; }
+  withdraw(amount) {
+    if (amount > this.balance) { throw Error("insufficient funds"); }
+    this.balance -= amount;
+    return this.balance;
+  }
+}
+fn make_counter(start) {
+  let n = start;
+  return fn() { n += 1; return n; };
+}
+let next = make_counter(10);
+print("counter {next()} {next()}");
+
+let account = Account("Xvn", 100);
+account.deposit(50);
+try { account.withdraw(999); } catch (e) { print("caught: {e.message}"); }
+print("balance {account.balance}");
+
+let trades = [{pair: "XAUUSD", rr: 12}, {pair: "GER40", rr: 4}];
+let strong = trades.filter(fn(t) { return t.rr >= 8; });
+print("strong trades: {len(strong)}");
+for trade in trades {
+  let label = match trade.rr { 12 => "elite", n => "rr {n}" };
+  print("{trade.pair}: {label}");
+}

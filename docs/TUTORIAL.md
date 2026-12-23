@@ -22,3 +22,6 @@ Next: read the examples, then build something — a calculator, a todo app, a bo
 14. Tooling: `xvn fmt|lint|debug|profile file.xvn`, `xvn pkg init|publish|install`.
 15. Engines: `xvn vm file.xvn` (bytecode), `xvn dis file.xvn`, `xvn c file.xvn`.
 Full owner course: [CURRICULUM.md](CURRICULUM.md) — basics to master.
+Structured roadmap with exercises + runnable checkpoints:
+[learn/README.md](learn/README.md) — modules 01–07, from Meet Xvn to
+security tools (authorized labs) and the bytecode VM / C transpiler.

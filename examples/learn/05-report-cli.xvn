@@ -1,0 +1,40 @@
+// Module 05 checkpoint — a real CLI: args, validation, HTTP, reporting.
+//   xvn examples/learn/05-report-cli.xvn Ada 82
+//   xvn examples/learn/05-report-cli.xvn Ada 82 --url https://example.com
+// With no --url it reports offline, so it always runs.
+import sys;
+import net;
+
+fn fail(message) {
+  print("error: {message}");
+  print("usage: xvn 05-report-cli.xvn <name> <score 0-100> [--url <https://...>]");
+  sys.exit(2);
+}
+
+let args = sys.argv();
+if (len(args) < 2) { fail("name and score are required"); }
+let name = args[0].trim();
+if (name == "") { fail("name must not be empty"); }
+
+let score = null;
+try { score = float(args[1]); } catch (e) { fail("score must be a number"); }
+if (score < 0 || score > 100) { fail("score must be between 0 and 100"); }
+
+let verdict = score >= 50 ? "pass" : "retry";
+print("REPORT {name}: score {score} -> {verdict}");
+
+if (args.contains("--url")) {
+  let i = args.indexOf("--url");
+  if (i + 1 >= len(args)) { fail("--url needs a value"); }
+  let url = args[i + 1];
+  if (!url.startsWith("http://") && !url.startsWith("https://")) {
+    fail("url must start with http:// or https://");
+  }
+  try {
+    let resp = net.http_get(url);
+    print("HTTP {resp.status} from {url} ({len(resp.body)} bytes)");
+  } catch (e) {
+    print("HTTP check failed: {e.message}");
+    sys.exit(1);
+  }
+}

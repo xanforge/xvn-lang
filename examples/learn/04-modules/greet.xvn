@@ -1,0 +1,4 @@
+// A reusable .xvn module: top-level names become greet.* for importers.
+let version = "1.0";
+fn hello(name) { return "Hello, {name}!"; }
+fn shout(name) { return hello(name).upper(); }

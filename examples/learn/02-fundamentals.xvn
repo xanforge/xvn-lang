@@ -1,0 +1,16 @@
+// Module 02 checkpoint — variables, types, operators, strings,
+// conditionals, loops, functions.
+fn grade(score) {
+  if (score >= 70) { return "A"; }
+  elif (score >= 50) { return "pass"; }
+  else { return "retry"; }
+}
+let scores = [82, 47, 65];
+let total = 0;
+for score in scores {
+  total += score;
+  print("{score} -> {grade(score)}");
+}
+let average = total / len(scores);
+print("average {average} ({type(average)})");
+print("  witness  ".trim().upper());

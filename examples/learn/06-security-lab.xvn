@@ -1,0 +1,35 @@
+// Module 06 checkpoint — security assessment on YOUR OWN lab only.
+// Offline JWT audit (no args):
+//   xvn examples/learn/06-security-lab.xvn
+// Authorized lab target (dir discovery + CORS + cookies):
+//   xvn examples/learn/06-security-lab.xvn http://127.0.0.1:8080 --authorized
+// Never point active checks at systems you do not own or have written
+// permission to test. The --authorized flag is your conscious choice.
+import pentest;
+import sys;
+
+let args = sys.argv();
+if (len(args) == 0) {
+  // Deliberately weak demo token: alg=none, no exp. Offline, no network.
+  let token = "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.eyJzdWIiOiJsZWFybmVyIn0.";
+  let r = pentest.jwt_audit(token);
+  print("JWT header: {r.header}");
+  print("JWT payload: {r.payload}");
+  for f in r.findings { print("  ! {f}"); }
+  print("(signature not verified — audit only, never trust a token on this)");
+} elif (!args.contains("--authorized")) {
+  print("Refusing active checks without --authorized (your lab, your word).");
+  sys.exit(2);
+} else {
+  pentest.authorize(true);
+  let base = args[0];
+  print("Directory discovery on {base}");
+  for hit in pentest.dir_enum(base, pentest.default_paths()) {
+    print("  {hit.status}  {hit.path}  ({hit.length} bytes)");
+  }
+  let cors = pentest.cors_check(base);
+  print("CORS allow-origin={cors.allow_origin} credentials={cors.allow_credentials} vulnerable={cors.vulnerable}");
+  for c in pentest.cookie_audit(base).cookies {
+    print("Cookie {c.name} missing: {c.missing}");
+  }
+}

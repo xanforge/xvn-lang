@@ -255,6 +255,12 @@ imports (`xvn vm`) · C transpiler for int/string/list programs (`xvn c`) ·
 self-hosted interpreter in `selfhost/` (Xvn written in Xvn, test-verified
 against the reference on all examples).
 
+**Learn Xvn:** [docs/learn/](docs/learn/README.md) — seven-module roadmap
+(01 Meet Xvn → 02 Fundamentals → 03 Intermediate → 04 Modules →
+05 Real applications → 06 Security tools on authorized labs →
+07 Bytecode VM & transpilation), each with exercises and a runnable
+checkpoint in `examples/learn/`, verified by `tests/test_learn_course.py`.
+
 See [docs/CURRICULUM.md](docs/CURRICULUM.md) — owner mastery course, basics
 to master — [docs/SPEC.md](docs/SPEC.md) for the grammar,
 [docs/TUTORIAL.md](docs/TUTORIAL.md) to learn it,

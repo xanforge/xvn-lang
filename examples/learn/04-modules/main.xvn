@@ -1,0 +1,7 @@
+// Module 04 checkpoint — import your own .xvn module + a stdlib module.
+// Run from anywhere: xvn examples/learn/04-modules/main.xvn
+import "greet.xvn" as greet;
+import math;
+print(greet.hello("Blxkhearted Xvn"));
+print(greet.shout("witness"));
+print("greet version {greet.version}, sqrt(81) = {math.sqrt(81)}");

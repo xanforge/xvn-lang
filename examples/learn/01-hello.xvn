@@ -1,0 +1,5 @@
+// Module 01 checkpoint — run: xvn examples/learn/01-hello.xvn
+let name = "Blxkhearted Xvn";
+const LANGUAGE = "Xvn";
+print("Hello, {name} — welcome to {LANGUAGE}!");
+for i in range(1, 4) { print("step {i}"); }

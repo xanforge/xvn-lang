@@ -1,0 +1,16 @@
+// Module 07 checkpoint — one program, three engines. It stays inside the
+// C-transpiler subset (ints, strings, int lists) so all three agree:
+//   xvn examples/learn/07-vm-transpile.xvn        interpreter
+//   xvn vm examples/learn/07-vm-transpile.xvn     bytecode VM
+//   xvn dis examples/learn/07-vm-transpile.xvn    read the bytecode
+//   xvn c examples/learn/07-vm-transpile.xvn      transpile to C
+fn fib(n) {
+  if (n < 2) { return n; }
+  return fib(n - 1) + fib(n - 2);
+}
+let total = 0;
+for i in range(10) { total += fib(i); }
+print("fib sum 0..9 = {total}");
+let xs = [3, 1, 2];
+xs.push(4);
+print("list length {len(xs)}, first {xs[0]}");
