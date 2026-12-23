@@ -41,18 +41,19 @@ fn parseBlock(p) {
 }
 fn fnRest(p) {
   expect(p, "(");
-  let params = [];
+  let params = []; let paramTypes = [];
   if (not check(p, ")")) {
     params.push(expectIdent(p));
-    if (matchTok(p, ":")) { expectIdent(p); }
+    paramTypes.push(matchTok(p, ":") ? expectIdent(p) : "");
     while (matchTok(p, ",")) {
       params.push(expectIdent(p));
-      if (matchTok(p, ":")) { expectIdent(p); }
+      paramTypes.push(matchTok(p, ":") ? expectIdent(p) : "");
     }
   }
   expect(p, ")");
-  if (matchTok(p, "-")) { expect(p, ">"); expectIdent(p); }
-  return [params, parseBlock(p)];
+  let returnType = "";
+  if (matchTok(p, "-")) { expect(p, ">"); returnType = expectIdent(p); }
+  return [params, parseBlock(p), paramTypes, returnType];
 }
 fn parseIfRest(p) {
   advance(p); expect(p, "(");
@@ -74,18 +75,19 @@ fn parseStatement(p) {
     if (t.value == "let" or t.value == "const") {
       advance(p);
       let name = expectIdent(p);
-      if (matchTok(p, ":")) { expectIdent(p); }
+      let typeAnn = "";
+      if (matchTok(p, ":")) { typeAnn = expectIdent(p); }
       let value = null;
       if (matchTok(p, "=")) { value = parseExpr(p); }
       matchTok(p, ";");
-      let nd = node("let"); nd.name = name; nd.value = value; nd.isConst = t.value == "const";
+      let nd = node("let"); nd.name = name; nd.value = value; nd.isConst = t.value == "const"; nd.typeAnn = typeAnn;
       return nd;
     }
     if (t.value == "fn" and p.toks[p.pos + 1].type == "IDENT") {
       advance(p);
       let name = advance(p).value;
       let rest = fnRest(p);
-      let nd = node("fndecl"); nd.name = name; nd.params = rest[0]; nd.body = rest[1];
+      let nd = node("fndecl"); nd.name = name; nd.params = rest[0]; nd.body = rest[1]; nd.paramTypes = rest[2]; nd.returnType = rest[3];
       return nd;
     }
     if (t.value == "class") {
@@ -99,7 +101,7 @@ fn parseStatement(p) {
         matchTok(p, "fn");
         let mname = expectIdent(p);
         let rest = fnRest(p);
-        methods.push({name: mname, params: rest[0], body: rest[1]});
+        methods.push({name: mname, params: rest[0], body: rest[1], paramTypes: rest[2], returnType: rest[3]});
       }
       expect(p, "\}");
       let nd = node("class"); nd.name = name; nd.superclass = superclass; nd.methods = methods;
@@ -306,7 +308,7 @@ fn parsePrimary(p) {
     if (t.value == "fn") {
       advance(p);
       let rest = fnRest(p);
-      let nd = node("fnexpr"); nd.params = rest[0]; nd.body = rest[1];
+      let nd = node("fnexpr"); nd.params = rest[0]; nd.body = rest[1]; nd.paramTypes = rest[2]; nd.returnType = rest[3];
       return nd;
     }
     if (t.value == "match") {

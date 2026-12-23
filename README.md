@@ -14,6 +14,31 @@ languages work under the hood.
 [![Open VSX](https://img.shields.io/open-vsx/v/xanforge/xvn-studio?label=Open%20VSX)](https://open-vsx.org/extension/xanforge/xvn-studio)
 [![Open VSX downloads](https://img.shields.io/open-vsx/dt/xanforge/xvn-studio)](https://open-vsx.org/extension/xanforge/xvn-studio)
 
+## ⚠️ Security: Xvn is not a sandbox by default
+
+Plain `xvn file.xvn` runs with your full user privileges — filesystem,
+network, environment, sqlite, sockets — same as Python or Node.
+**Never run untrusted `.xvn` code that way.**
+
+For untrusted code:
+
+```bash
+xvn run --sandbox file.xvn            # capability sandbox: no fs/net/os/
+                                      # sys/sqlite/thread/file imports,
+                                      # step/time/allocation/output caps
+xvn run --isolated --timeout 5 file.xvn
+                                      # sandbox in a subprocess with POSIX
+                                      # rlimits (CPU/memory/file/no-file)
+                                      # + wall-clock kill
+xvn vm --sandbox file.xvn             # same policy on the bytecode VM
+```
+
+Honest limit: `--sandbox` is in-process capability restriction, not OS
+isolation. `--isolated` adds process + rlimit isolation but is still not
+a container/VM — run truly hostile code inside one. Resource caps
+(steps, timeout, string/list/int size, output, regex ReDoS guard) apply
+in sandbox mode; `--timeout`/`--max-steps` can also bound normal runs.
+
 ## Editor — Xvn Studio extension
 Syntax highlighting, snippets, auto-format as you type, completions/hover,
 and a ▶ Run button (bundled interpreter; only Python 3.9+ required) for

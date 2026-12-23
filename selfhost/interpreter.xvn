@@ -26,7 +26,18 @@ fn stringify(v) {
   }
   return str(v);
 }
-fn envNew(parent) { return {vars: {}, consts: [], parent: parent}; }
+fn envNew(parent) { return {vars: {}, consts: [], types: {}, parent: parent}; }
+fn checkType(v, ann, what) {
+  if (ann == null or ann == "") { return; }
+  let ok = true;
+  if (ann == "int") { ok = type(v) == "number" and int(v) == v; }
+  else if (ann == "float" or ann == "number") { ok = type(v) == "number"; }
+  else if (ann == "string") { ok = type(v) == "string"; }
+  else if (ann == "bool") { ok = type(v) == "bool"; }
+  else if (ann == "list") { ok = type(v) == "list"; }
+  else if (ann == "map") { ok = type(v) == "map"; }
+  if (not ok) { throw "type error: " + what + " annotated " + ann + ", got " + type(v); }
+}
 fn envDefine(env, name, value, isConst) {
   env.vars[name] = value;
   if (isConst) { env.consts.push(name); }
@@ -50,11 +61,13 @@ fn envAssign(env, name, value) {
   let e = envFind(env, name);
   if (e == null) { throw "undefined variable " + name; }
   if (e.consts.contains(name)) { throw "cannot reassign const " + name; }
+  if (e.types.has(name)) { checkType(value, e.types[name], name); }
   e.vars[name] = value;
   return value;
 }
-fn makeFn(params, body, env, name) {
-  return {__fn: true, params: params, body: body, env: env, name: name, thisVal: null, klass: null};
+fn makeFn(params, body, env, name, paramTypes, returnType) {
+  return {__fn: true, params: params, body: body, env: env, name: name, thisVal: null, klass: null,
+          paramTypes: paramTypes, returnType: returnType};
 }
 fn findMethod(klass, name) {
   if (klass.methods.has(name)) { return [klass.methods[name], klass]; }
@@ -80,19 +93,27 @@ fn callValue(callee, args) {
       throw callee.name + " expects " + str(len(callee.params)) + " arguments, got " + str(len(args));
     }
     let env = envNew(callee.env);
-    for pair in enumerate(callee.params) { envDefine(env, pair[1], args[pair[0]], false); }
+    for pair in enumerate(callee.params) {
+      if (callee.paramTypes != null and pair[0] < len(callee.paramTypes)) {
+        checkType(args[pair[0]], callee.paramTypes[pair[0]], pair[1]);
+      }
+      envDefine(env, pair[1], args[pair[0]], false);
+    }
     if (callee.thisVal != null) {
       envDefine(env, "this", callee.thisVal, false);
       if (callee.klass != null and callee.klass.superclass != null) {
         envDefine(env, "__super__", callee.klass.superclass, false);
       }
     }
+    let result = null;
     try {
-      return execBlock(callee.body, env);
+      result = execBlock(callee.body, env);
     } catch (e) {
-      if (isTagged(e, "__signal") and e.signal == "return") { return e.value; }
-      throw e;
+      if (isTagged(e, "__signal") and e.signal == "return") { result = e.value; }
+      else { throw e; }
     }
+    checkType(result, callee.returnType, "return value");
+    return result;
   }
   if (type(callee) == "function") { return apply(callee, args); }
   throw "value is not callable: " + stringify(callee);
@@ -122,14 +143,16 @@ fn execNode(nd, env) {
   if (k == "let") {
     let value = null;
     if (nd.value != null) { value = evalNode(nd.value, env); }
+    checkType(value, nd.typeAnn, nd.name);
+    if (nd.typeAnn != null and nd.typeAnn != "") { env.types[nd.name] = nd.typeAnn; }
     return envDefine(env, nd.name, value, nd.isConst);
   }
-  if (k == "fndecl") { return envDefine(env, nd.name, makeFn(nd.params, nd.body, env, nd.name), false); }
+  if (k == "fndecl") { return envDefine(env, nd.name, makeFn(nd.params, nd.body, env, nd.name, nd.paramTypes, nd.returnType), false); }
   if (k == "class") {
     let superclass = null;
     if (nd.superclass != null) { superclass = envGet(env, nd.superclass); }
     let methods = {};
-    for m in nd.methods { methods[m.name] = makeFn(m.params, m.body, env, m.name); }
+    for m in nd.methods { methods[m.name] = makeFn(m.params, m.body, env, m.name, m.paramTypes, m.returnType); }
     let klass = {__class: true, name: nd.name, superclass: superclass, methods: methods};
     return envDefine(env, nd.name, klass, false);
   }
@@ -265,7 +288,7 @@ fn evalNode(nd, env) {
     return not truthy(v);
   }
   if (k == "binary") { return evalBinary(nd, env); }
-  if (k == "fnexpr") { return makeFn(nd.params, nd.body, env, ""); }
+  if (k == "fnexpr") { return makeFn(nd.params, nd.body, env, "", nd.paramTypes, nd.returnType); }
   if (k == "match") {
     let subject = evalNode(nd.subject, env);
     for arm in nd.arms {
@@ -350,6 +373,16 @@ fn evalNode(nd, env) {
           if (pair[0] >= start) { acc = callValue(args[0], [acc, pair[1]]); }
         }
         return acc;
+      }
+      if (type(obj) == "list" and nd.callee.name == "sort" and len(args) > 0) {
+        // insertion sort by key fn (host sort cannot call tagged fns)
+        let i = 1;
+        while (i < len(obj)) {
+          let cur = obj[i]; let ck = callValue(args[0], [cur]); let j = i - 1;
+          while (j >= 0 and callValue(args[0], [obj[j]]) > ck) { obj[j + 1] = obj[j]; j -= 1; }
+          obj[j + 1] = cur; i += 1;
+        }
+        return obj;
       }
       return call_method(obj, nd.callee.name, args);
     }

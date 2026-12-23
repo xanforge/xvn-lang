@@ -3,6 +3,9 @@ from .errors import XvnError, ReturnSignal, BreakSignal, ContinueSignal, ThrowSi
 from . import ast_nodes as A
 from .parser import parse
 
+class LengthInt(int):
+    """Length that works as both property (.length) and call (.length())."""
+    def __call__(self): return int(self)
 def truthy(v): return not (v is None or v is False or v == 0 or v == "")
 def stringify(v):
     if v is None: return "null"
@@ -12,6 +15,8 @@ def stringify(v):
     if isinstance(v, list): return "[" + ", ".join(stringify(x) for x in v) + "]"
     if isinstance(v, dict): return "{" + ", ".join(f"{k}: {stringify(x)}" for k,x in v.items()) + "}"
     if isinstance(v, bytes): return "b\"" + v.decode("utf-8","replace") + "\""
+    if isinstance(v, (XvnFunction, XvnClass)): return repr(v)
+    if callable(v) and not isinstance(v, (int, float, str, list, dict, bytes)): return "<function>"
     return str(v)
 def type_name(v):
     if v is None: return "null"
@@ -94,13 +99,19 @@ class Namespace:
     def __repr__(self): return f"<module {self.name}>"
 
 class Interpreter:
-    def __init__(self, source="", filename="<xvn>", output=None, base_dir=None):
+    def __init__(self, source="", filename="<xvn>", output=None, base_dir=None,
+                 sandbox=False, limits=None):
+        from .limits import Limits, Governor
+        self.sandbox = sandbox
+        if limits is None and sandbox: limits = Limits.sandbox()
+        self.gov = Governor(limits)
+        self.gov.filename = filename; self.gov.source = source
         self.source, self.filename = source, filename
         self.output = output if output is not None else []
         self.base_dir = base_dir or os.getcwd()
         self.globals = Environment()
         self.trace_fn = None; self.profile = {}; self._script_args = []
-        self._call_depth = 0; self.max_call_depth = 400
+        self._call_depth = 0; self.max_call_depth = self.gov.limits.max_call_depth
         from .stdlib import install_builtins
         install_builtins(self)
         decl = parse("class Error { init(message) { this.message = message; } toString() { return this.message; } }").body[0]
@@ -122,6 +133,7 @@ class Interpreter:
         for stmt in body: result = self.exec(stmt, env)
         return result
     def exec(self, node, env):
+        self.gov.tick(node)
         if self.trace_fn: self.trace_fn(node)
         m = getattr(self, "exec_" + type(node).__name__, None)
         if m: return m(node, env)
@@ -180,6 +192,10 @@ class Interpreter:
     def exec_Throw(self, n, env):
         raise ThrowSignal(self.eval(n.value, env), n.line, n.col)
     def exec_Import(self, n, env):
+        if self.sandbox:
+            from .limits import SANDBOX_MODULES
+            if n.path not in SANDBOX_MODULES:
+                self.error(f"sandbox: import '{n.path}' denied (allowed: {', '.join(sorted(SANDBOX_MODULES))})", n)
         from .stdlib import builtin_module
         mod = builtin_module(n.path, self)
         if mod is not None: return env.define(n.alias, mod)
@@ -192,7 +208,8 @@ class Interpreter:
         full = next((c for c in candidates if os.path.exists(c)), None)
         if full is None: self.error(f"module not found: {n.path}", n)
         with open(full, encoding="utf-8") as f: src = f.read()
-        sub = Interpreter(src, full, self.output, os.path.dirname(full))
+        sub = Interpreter(src, full, self.output, os.path.dirname(full), sandbox=self.sandbox, limits=self.gov.limits)
+        sub.gov = self.gov
         sub._script_args = self._script_args
         sub.run(parse(src, full))
         values = {k:v for k,v in sub.globals.vars.items()}
@@ -201,14 +218,15 @@ class Interpreter:
     def exec_Block(self, n, env): return self.exec_block(n.body, Environment(env))
     # expressions
     def eval(self, node, env):
+        self.gov.tick(node)
         m = getattr(self, "eval_" + type(node).__name__, None)
         if not m: self.error(f"cannot evaluate {type(node).__name__}", node)
         return m(node, env)
     def eval_Literal(self, n, env): return n.value
     def eval_Interpolated(self, n, env):
-        return "".join(p if isinstance(p,str) else stringify(self.eval(p, env)) for p in n.parts)
-    def eval_ListLit(self, n, env): return [self.eval(i, env) for i in n.items]
-    def eval_MapLit(self, n, env): return {k: self.eval(v, env) for k,v in n.pairs}
+        return self.gov.check_size("".join(p if isinstance(p,str) else stringify(self.eval(p, env)) for p in n.parts), n)
+    def eval_ListLit(self, n, env): return self.gov.check_size([self.eval(i, env) for i in n.items], n)
+    def eval_MapLit(self, n, env): return self.gov.check_size({k: self.eval(v, env) for k,v in n.pairs}, n)
     def eval_Var(self, n, env): return env.get(n.name, n, self)
     def eval_This(self, n, env):
         e = env.lookup_env("this")
@@ -234,19 +252,18 @@ class Interpreter:
         l, r = self.eval(n.left, env), self.eval(n.right, env); op = n.op
         try:
             if op == "+":
-                if isinstance(l,bytes) and isinstance(r,bytes): return l + r
-                if isinstance(l,str) or isinstance(r,str): return stringify(l) + stringify(r)
-                return l + r
+                if isinstance(l,bytes) and isinstance(r,bytes): return self.gov.check_size(l + r, n)
+                if isinstance(l,str) or isinstance(r,str): return self.gov.check_size(stringify(l) + stringify(r), n)
+                return self.gov.check_size(l + r, n)
             if op == "-": return l - r
             if op == "*":
                 if isinstance(l,(str,list,bytes)) and isinstance(r,int) \
-                        and len(l) * max(r,0) > 10_000_000:
-                    self.error("repeat result too large (>10M elements)", n)
+                        and len(l) * max(r,0) > self.gov.limits.max_list:
+                    self.error("resource limit: repeat result too large", n)
                 if isinstance(r,(str,list,bytes)) and isinstance(l,int) \
-                        and len(r) * max(l,0) > 10_000_000:
-                    self.error("repeat result too large (>10M elements)", n)
-                if isinstance(l,str) and isinstance(r,int): return l * r
-                return l * r
+                        and len(r) * max(l,0) > self.gov.limits.max_list:
+                    self.error("resource limit: repeat result too large", n)
+                return self.gov.check_size(l * r, n)
             if op == "/":
                 if r == 0: self.error("division by zero", n)
                 q = l / r
@@ -254,7 +271,8 @@ class Interpreter:
             if op == "%":
                 if r == 0: self.error("modulo by zero", n)
                 return l % r
-            if op == "**": return l ** r
+            if op == "**":
+                self.gov.check_pow(l, r, n); return self.gov.check_size(l ** r, n)
             if op == "==": return l == r
             if op == "!=": return l != r
             if op == "<": return l < r
@@ -316,10 +334,9 @@ class Interpreter:
             meth = method_for(obj, name, self)
             if meth: return meth
             return None
+        if isinstance(obj, (str, list)) and name == "length": return LengthInt(len(obj))
         meth = method_for(obj, name, self)
         if meth: return meth
-        if isinstance(obj, str) and name == "length": return len(obj)
-        if isinstance(obj, list) and name == "length": return len(obj)
         self.error(f"{type_name(obj)} has no member '{name}'", node)
     def eval_FnExpr(self, n, env):
         return XvnFunction(n.params, n.body, env, n.name,

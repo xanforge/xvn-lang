@@ -61,3 +61,31 @@ The reference interpreter runs on Python, so memory is managed by the host
 free memory manually. `xvn_lang/gc_demo.py` demonstrates the mark-and-sweep
 collector a native Xvn runtime would use: mark objects reachable from roots,
 sweep the rest (handles cycles, unlike plain refcounting).
+
+
+## Security model
+
+
+
+Plain `xvn file.xvn` runs with your full user privileges — filesystem,
+network, environment, sqlite, sockets — same as Python or Node.
+**Never run untrusted `.xvn` code that way.**
+
+For untrusted code:
+
+```bash
+xvn run --sandbox file.xvn            # capability sandbox: no fs/net/os/
+                                      # sys/sqlite/thread/file imports,
+                                      # step/time/allocation/output caps
+xvn run --isolated --timeout 5 file.xvn
+                                      # sandbox in a subprocess with POSIX
+                                      # rlimits (CPU/memory/file/no-file)
+                                      # + wall-clock kill
+xvn vm --sandbox file.xvn             # same policy on the bytecode VM
+```
+
+Honest limit: `--sandbox` is in-process capability restriction, not OS
+isolation. `--isolated` adds process + rlimit isolation but is still not
+a container/VM — run truly hostile code inside one. Resource caps
+(steps, timeout, string/list/int size, output, regex ReDoS guard) apply
+in sandbox mode; `--timeout`/`--max-steps` can also bound normal runs.

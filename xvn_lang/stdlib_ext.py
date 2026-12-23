@@ -153,6 +153,9 @@ def _spawn(interp, fn, args=None):
 
 
 def ext_module(name, interp):
+    if getattr(interp, "sandbox", False):
+        from .limits import SANDBOX_MODULES
+        if name not in SANDBOX_MODULES: return None
     if name == "crypto":
         h = lambda algo: (lambda data: hashlib.new(algo, _b(data)).hexdigest())
         return Namespace("crypto", {
@@ -163,9 +166,9 @@ def ext_module(name, interp):
             "base64_decode": lambda s: base64.b64decode(s),
             "hex_encode": lambda data: binascii.hexlify(_b(data)).decode(),
             "hex_decode": lambda s: binascii.unhexlify(s),
-            "random_bytes": lambda n: os.urandom(int(n)),
+            "random_bytes": lambda n: os.urandom(min(int(n), 1_000_000)),
             "pbkdf2": lambda pw, salt, iters=100000: hashlib.pbkdf2_hmac(
-                "sha256", _b(pw), _b(salt), int(iters)).hex(),
+                "sha256", _b(pw), _b(salt), min(int(iters), 2_000_000)).hex(),
         })
     if name == "bytes":
         return Namespace("bytes", {
@@ -183,13 +186,19 @@ def ext_module(name, interp):
             "size": lambda fmt: _struct.calcsize(fmt),
         })
     if name == "regex":
+        from .limits import check_regex as _cr
+        def _rx(fn):
+            def f(pat, *a):
+                _cr(pat, a[-1] if a else "")
+                return fn(pat, *a)
+            return f
         return Namespace("regex", {
-            "test": lambda pat, s: bool(_re.search(pat, s)),
-            "search": lambda pat, s: (lambda m: m.group(0) if m else None)(_re.search(pat, s)),
-            "groups": lambda pat, s: (lambda m: list(m.groups()) if m else None)(_re.search(pat, s)),
-            "findall": lambda pat, s: _re.findall(pat, s),
-            "replace": lambda pat, repl, s: _re.sub(pat, repl, s),
-            "split": lambda pat, s: _re.split(pat, s),
+            "test": _rx(lambda pat, s: bool(_re.search(pat, s))),
+            "search": _rx(lambda pat, s: (lambda m: m.group(0) if m else None)(_re.search(pat, s))),
+            "groups": _rx(lambda pat, s: (lambda m: list(m.groups()) if m else None)(_re.search(pat, s))),
+            "findall": _rx(lambda pat, s: _re.findall(pat, s)),
+            "replace": _rx(lambda pat, repl, s: _re.sub(pat, repl, s)),
+            "split": _rx(lambda pat, s: _re.split(pat, s)),
         })
     if name == "csv":
         return Namespace("csv", {

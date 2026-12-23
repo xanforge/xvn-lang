@@ -295,8 +295,9 @@ class Frame:
             self.slots[i][0] = a
 
 class VM:
-    def __init__(self, output=None):
-        self.host = Interpreter("", "<vm>", output=output)
+    def __init__(self, output=None, sandbox=False, limits=None):
+        self.sandbox=sandbox
+        self.host = Interpreter("", "<vm>", output=output, sandbox=sandbox, limits=limits)
         self.host._vm_call = self.call  # host methods may call VM closures back
         self.globals = dict(self.host.globals.vars)
         self.output = self.host.output
@@ -319,6 +320,10 @@ class VM:
             return callee(*args)
         raise XvnError(f"{type_name(callee)} is not callable")
     def import_module(self, path, alias):
+        if self.sandbox:
+            from .limits import SANDBOX_MODULES
+            if path not in SANDBOX_MODULES:
+                raise XvnError(f"sandbox: import '{path}' denied")
         from .stdlib import builtin_module
         mod = builtin_module(path, self.host)
         if mod is not None: return mod
@@ -330,7 +335,8 @@ class VM:
         full = next((c for c in candidates if os.path.exists(c)), None)
         if full is None: raise XvnError(f"module not found: {path}")
         with open(full, encoding="utf-8") as f: src = f.read()
-        sub = Interpreter(src, full, self.output, os.path.dirname(os.path.abspath(full)))
+        sub = Interpreter(src, full, self.output, os.path.dirname(os.path.abspath(full)), sandbox=self.sandbox, limits=self.host.gov.limits)
+        sub.gov = self.host.gov
         sub.run(parse(src, full))
         return Namespace(alias, dict(sub.globals.vars))
     def execute(self, frame):
@@ -348,6 +354,7 @@ class VM:
     def _execute_inner(self, frame):
         code = frame.code
         while frame.ip < len(code.code):
+            self.host.gov.tick()
             op, arg = code.code[frame.ip]; frame.ip += 1
             st = frame.stack
             if op == "LOAD_CONST": st.append(code.consts[arg])
@@ -372,7 +379,7 @@ class VM:
             elif op == "TO_STRING": st.append(stringify(st.pop()))
             elif op == "TO_LIST":
                 v = st.pop()
-                st.append(list(v.keys()) if isinstance(v,dict) else list(range(int(v))) if isinstance(v,(int,float)) else list(v))
+                st.append(self.host.gov.check_size(list(v.keys()) if isinstance(v,dict) else list(range(int(v))) if isinstance(v,(int,float)) and int(v) <= self.host.gov.limits.max_list else list(v)))
             elif op == "LEN": st.append(len(st.pop()))
             elif op == "BUILD_LIST":
                 items = st[len(st)-arg:] if arg else []; del st[len(st)-arg:]
@@ -453,12 +460,18 @@ class VM:
             else: raise XvnError(f"unknown opcode {op}")
         return None
     def binary(self, op, l, r):
+        gov = self.host.gov
         if op == "+":
-            if isinstance(l,bytes) and isinstance(r,bytes): return l+r
-            if isinstance(l,str) or isinstance(r,str): return stringify(l)+stringify(r)
-            return l+r
-        if op == "-": return l-r
-        if op == "*": return l*r
+            if isinstance(l,bytes) and isinstance(r,bytes): return gov.check_size(l+r)
+            if isinstance(l,str) or isinstance(r,str): return gov.check_size(stringify(l)+stringify(r))
+            return gov.check_size(l+r)
+        if op == "-": return gov.check_size(l-r)
+        if op == "*":
+            if isinstance(l,(str,list,bytes)) and isinstance(r,int) and len(l)*max(r,0) > gov.limits.max_list:
+                raise XvnError("resource limit: repeat result too large")
+            if isinstance(r,(str,list,bytes)) and isinstance(l,int) and len(r)*max(l,0) > gov.limits.max_list:
+                raise XvnError("resource limit: repeat result too large")
+            return gov.check_size(l*r)
         if op == "/":
             if r == 0: raise XvnError("division by zero")
             q = l/r
@@ -466,7 +479,8 @@ class VM:
         if op == "%":
             if r == 0: raise XvnError("modulo by zero")
             return l%r
-        if op == "**": return l**r
+        if op == "**":
+            gov.check_pow(l, r); return gov.check_size(l**r)
         if op == "==": return l==r
         if op == "!=": return l!=r
         if op == "<": return l<r

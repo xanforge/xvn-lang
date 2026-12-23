@@ -3,4 +3,5 @@ __version__ = "2.0.0"
 from .interpreter import Interpreter
 from .parser import parse
 from .errors import XvnError
-__all__ = ["Interpreter", "parse", "XvnError", "__version__"]
+from .limits import Limits
+__all__ = ["Interpreter", "parse", "XvnError", "Limits", "__version__"]
