@@ -119,8 +119,24 @@ checksums); native binaries: `pyinstaller xvn.spec`.
 Builtins: `print len type str int float bool bytes input range assert abs min
 max sum sorted reversed enumerate zip map filter keys values json_parse
 json_stringify read_file write_file now sleep random_int random_float http_get`
-Modules: `math json time random fs http string` + v2 `net dns crypto bytes
-struct regex csv sqlite os sys thread`. Methods on strings/lists/maps/bytes:
+Modules: **177 importable modules** — core (`math json time random fs http
+string net dns crypto bytes struct regex csv sqlite os sys thread pentest`)
+plus a full standard library: math/statistics, text, data structures,
+encoding, dates, finance/trading, Nigeria, web, security, files/system,
+science and developer tools. Full catalogue with what every module does:
+[docs/STDLIB.md](docs/STDLIB.md). Discover at runtime:
+
+```xvn
+import stdlib;
+print(stdlib.count());             // 177
+print(stdlib.describe("trading")); // what a module does
+print(stdlib.search("median"));    // find modules by keyword
+import statistics; print(statistics.mean([1, 2, 3]));
+import nigeria;    print(nigeria.capital("Delta"));  // Asaba
+```
+
+Pure modules work in `--sandbox` mode; filesystem/process/network modules
+are denied there. Methods on strings/lists/maps/bytes:
 `.upper() .split() .push() .map() .filter() .sort() .keys() .hex()` and more.
 
 ## Security assessment tools written in Xvn (dogfooding)

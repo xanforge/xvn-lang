@@ -141,7 +141,7 @@ class TestZipapp(unittest.TestCase):
             r = subprocess.run([sys.executable, pyz, "--version"],
                                capture_output=True, text=True, env=env, cwd=tmp)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("Xvn 2.1.0", r.stdout)
+            self.assertIn("Xvn 2.2.0", r.stdout)
             r = subprocess.run(
                 [sys.executable, pyz, "-e",
                  'import pentest; print(pentest.hash_id("5d41402abc4b2a76b9719d911017c592"));'],

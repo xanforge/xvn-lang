@@ -118,7 +118,8 @@ def http_get(url):
 def builtin_module(name, interp):
     if getattr(interp, "sandbox", False):
         from .limits import SANDBOX_MODULES
-        if name not in SANDBOX_MODULES: return None
+        from .stdlib_lib import SANDBOX_SAFE
+        if name not in SANDBOX_MODULES and name not in SANDBOX_SAFE: return None
     if name == "math":
         return Namespace("math", {"pi":_math.pi,"e":_math.e,"sqrt":_math.sqrt,"floor":_math.floor,
             "ceil":_math.ceil,"abs":abs,"sin":_math.sin,"cos":_math.cos,"tan":_math.tan,
@@ -147,7 +148,10 @@ def builtin_module(name, interp):
     if name == "http":
         return Namespace("http", {"get":http_get})
     from .stdlib_ext import ext_module
-    return ext_module(name, interp)
+    mod = ext_module(name, interp)
+    if mod is not None: return mod
+    from .stdlib_lib import lib_module
+    return lib_module(name, interp)
 
 
 def _argv(interp):

@@ -237,8 +237,9 @@ class Interpreter:
         repeated imports share state, cycles are a clean error."""
         if self.sandbox:
             from .limits import SANDBOX_MODULES
-            if path not in SANDBOX_MODULES:
-                self.error(f"sandbox: import '{path}' denied (allowed: {', '.join(sorted(SANDBOX_MODULES))})", node)
+            from .stdlib_lib import SANDBOX_SAFE
+            if path not in SANDBOX_MODULES and path not in SANDBOX_SAFE:
+                self.error(f"sandbox: import '{path}' denied (pure modules only; see docs/STDLIB.md)", node)
         from .stdlib import builtin_module
         mod = builtin_module(path, self)
         if mod is not None: return mod

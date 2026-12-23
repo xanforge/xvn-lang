@@ -155,7 +155,8 @@ def _spawn(interp, fn, args=None):
 def ext_module(name, interp):
     if getattr(interp, "sandbox", False):
         from .limits import SANDBOX_MODULES
-        if name not in SANDBOX_MODULES: return None
+        from .stdlib_lib import SANDBOX_SAFE
+        if name not in SANDBOX_MODULES and name not in SANDBOX_SAFE: return None
     if name == "crypto":
         h = lambda algo: (lambda data: hashlib.new(algo, _b(data)).hexdigest())
         return Namespace("crypto", {
@@ -236,7 +237,7 @@ def ext_module(name, interp):
         return Namespace("sys", {
             "argv": lambda: list(getattr(interp, "_script_args", [])),
             "exit": lambda code=0: (_ for _ in ()).throw(SystemExit(int(code))),
-            "platform": sys.platform, "version": lambda: "2.0.0",
+            "platform": sys.platform, "version": lambda: "2.2.0",
             "python": lambda: platform.python_version(),
         })
     if name == "thread":
